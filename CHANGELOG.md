@@ -2,6 +2,25 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.2.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.1.0...v0.2.0) (2026-11-28)
+
+
+### Features
+
+* **bots:** visée humaine et imparfaite, sens du jeu ([12a3da0](https://github.com/SforSkill/Project-s-simulation/commit/12a3da07f0471315b7f5c882d49be0bc5b147a9d))
+* **weapons:** récupération exponentielle + linéaire du recul ([#2](https://github.com/SforSkill/Project-s-simulation/issues/2)) ([3d5eb1c](https://github.com/SforSkill/Project-s-simulation/commit/3d5eb1cfcf7ce9a0c70c51da2c6199e71b916cd8))
+
+
+### Bug Fixes
+
+* **bots:** achats dans l'ordre des identifiants ([809ecac](https://github.com/SforSkill/Project-s-simulation/commit/809ecac839c7b79167135a6be7c86f311a6e0eb8))
+* **bots:** nouvelle décision dès qu'une intention se termine ([7e27c94](https://github.com/SforSkill/Project-s-simulation/commit/7e27c9418e227d57abce639acedd44cdc678fced))
+
+
+### Performance Improvements
+
+* **nav:** A* à coût tactique, budget d'expansions et composantes ([045a073](https://github.com/SforSkill/Project-s-simulation/commit/045a073b4cd4c9009dc978f6a0ca2f209a8dbece))
+
 ## [Non publié]
 
 ### Ajouté
