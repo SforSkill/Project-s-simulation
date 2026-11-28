@@ -1,6 +1,6 @@
 //! The authoritative simulation. One `Sim::step` = one server tick.
 
-use crate::bots::BotBrain;
+use crate::bots::{BotBrain, BotDebug, BotTuning, SoundCue, SoundKind, TeamBoard};
 use crate::collide::{PlayerWorld, player_box};
 use crate::data::GameData;
 use crate::events::GameEvent;
@@ -34,8 +34,10 @@ pub struct SimConfig {
     pub lag_comp: LagCompPolicy,
     pub smoke: SmokeConfig,
     pub grenades: GrenadeConfig,
-    /// 0 = easy, 1 = hard.
+    /// Legacy single difficulty (0 = easy, 1 = hard), used when `bots` is unset.
     pub bot_difficulty: f32,
+    /// Independent bot axes (mechanical skill, tactical intelligence...).
+    pub bots: Option<BotTuning>,
     /// Pose history kept for lag compensation, seconds.
     pub history_seconds: f32,
 }
@@ -48,6 +50,7 @@ impl Default for SimConfig {
             smoke: SmokeConfig::default(),
             grenades: GrenadeConfig::default(),
             bot_difficulty: 0.5,
+            bots: None,
             history_seconds: 1.0,
         }
     }
@@ -161,6 +164,11 @@ pub struct Sim {
     pub events: Vec<GameEvent>,
     pub shots: Vec<ShotReport>,
     pub bots: HashMap<PlayerId, BotBrain>,
+    /// Sounds heard by bots (recent world events, pruned after 1.5 s).
+    pub bot_sounds: Vec<SoundCue>,
+    /// Bot team blackboards, indexed by `Team as usize`.
+    pub bot_boards: [TeamBoard; 3],
+    bot_order: Vec<PlayerId>,
     pub round_kills: HashMap<PlayerId, u32>,
     pub deathmatch_end: f64,
     rng: DetRng,
@@ -217,6 +225,9 @@ impl Sim {
             events: Vec::new(),
             shots: Vec::new(),
             bots: HashMap::new(),
+            bot_sounds: Vec::new(),
+            bot_boards: Default::default(),
+            bot_order: Vec::new(),
             round_kills: HashMap::new(),
             deathmatch_end,
             rng: DetRng::new(seed ^ 0x5eed),
@@ -300,8 +311,15 @@ impl Sim {
         self.players[i] = Some(p);
         self.history[i].clear();
         if controller == Controller::Bot {
+            let slot = self
+                .bots
+                .keys()
+                .filter(|b| self.player(**b).is_some_and(|o| o.team == team))
+                .count() as u8;
             self.bots
-                .insert(id, BotBrain::new(id, self.seed, self.cfg.bot_difficulty));
+                .insert(id, BotBrain::new(id, self.seed, self.bot_tuning(), slot));
+            self.bot_order.push(id);
+            self.bot_order.sort_unstable();
         }
         // Joining mid-round: wait for the next round in round modes.
         let can_spawn_now =
@@ -326,6 +344,7 @@ impl Sim {
             }
         }
         self.bots.remove(&id);
+        self.bot_order.retain(|b| *b != id);
         self.history[id.0 as usize].clear();
     }
 
@@ -728,6 +747,7 @@ impl Sim {
     /// (missing commands repeat the last known buttons, without new events).
     pub fn step(&mut self, cmds: &mut [Option<UserCmd>]) {
         let now = self.now();
+        let ev_start = self.events.len();
         self.bot_cmds(cmds);
         self.dummy_cmds(cmds);
         self.respawns(now);
@@ -782,6 +802,9 @@ impl Sim {
             }
         }
         self.update_rules();
+        if !self.bots.is_empty() {
+            self.record_bot_sounds(ev_start, now);
+        }
     }
 
     fn respawns(&mut self, now: f64) {
@@ -2300,16 +2323,160 @@ impl Sim {
         }
     }
 
+    /// Bot tuning in effect (`bots`, or derived from the legacy difficulty).
+    pub fn bot_tuning(&self) -> BotTuning {
+        self.cfg
+            .bots
+            .unwrap_or_else(|| BotTuning::from_difficulty(self.cfg.bot_difficulty))
+    }
+
+    /// Changes the bot tuning of every bot (admin command).
+    pub fn set_bot_tuning(&mut self, t: BotTuning) {
+        self.cfg.bots = Some(t);
+        let seed = self.seed;
+        for b in self.bots.values_mut() {
+            b.retune(t, seed);
+        }
+    }
+
+    /// Development view of one bot's state and reasoning.
+    pub fn bot_debug(&self, id: PlayerId) -> Option<BotDebug> {
+        self.bots.get(&id).map(|b| b.debug(self.now()))
+    }
+
+    /// Runs the bots in id order (deterministic), then applies what each one
+    /// published to its team board.
     fn bot_cmds(&mut self, cmds: &mut [Option<UserCmd>]) {
-        let ids: Vec<PlayerId> = self.bots.keys().copied().collect();
-        for id in ids {
+        let now = self.now();
+        if self.mode().has_rounds() {
+            let round = self.rules.round;
+            for b in &mut self.bot_boards {
+                if b.plan_round != round {
+                    b.reset_round(round);
+                }
+                b.prune(now);
+            }
+        } else {
+            for b in &mut self.bot_boards {
+                b.prune(now);
+            }
+        }
+        // At most a few path searches per tick, shared by all bots.
+        let mut tokens: u8 = 2;
+        let start = self.tick as usize % self.bot_order.len().max(1);
+        for k in 0..self.bot_order.len() {
+            // Rotating start: every bot gets the budget first in turn.
+            let id = self.bot_order[(start + k) % self.bot_order.len()];
             let Some(mut brain) = self.bots.remove(&id) else {
                 continue;
             };
+            brain.path_tokens = tokens;
             if let Some(cmd) = brain.think(self) {
                 cmds[id.0 as usize] = Some(cmd);
             }
+            tokens = brain.path_tokens;
+            if let Some(team) = self.player(id).map(|p| p.team) {
+                brain.outbox.apply(&mut self.bot_boards[team as usize]);
+            }
             self.bots.insert(id, brain);
+        }
+    }
+
+    /// Turns this tick's world events into sounds that bots can hear.
+    fn record_bot_sounds(&mut self, ev_start: usize, now: f64) {
+        self.bot_sounds.retain(|s| now - s.time < 1.5);
+        let team_of = |sim: &Sim, id: PlayerId| sim.player(id).map_or(Team::Spectator, |p| p.team);
+        let pos_of = |sim: &Sim, id: PlayerId| sim.player(id).map(|p| p.mv.origin);
+        for i in ev_start..self.events.len() {
+            let cue = |kind, pos, source: Option<PlayerId>, team, only| SoundCue {
+                kind,
+                pos,
+                time: now,
+                source,
+                team,
+                only,
+            };
+            let c = match &self.events[i] {
+                GameEvent::Footstep { player, pos, loud } => {
+                    let k = if *loud {
+                        SoundKind::Footstep
+                    } else {
+                        SoundKind::SoftStep
+                    };
+                    Some(cue(k, *pos, Some(*player), team_of(self, *player), None))
+                }
+                GameEvent::Jump { player, pos } | GameEvent::Land { player, pos } => Some(cue(
+                    SoundKind::Jump,
+                    *pos,
+                    Some(*player),
+                    team_of(self, *player),
+                    None,
+                )),
+                GameEvent::Shot {
+                    shooter, origin, ..
+                } => Some(cue(
+                    SoundKind::Shot,
+                    *origin,
+                    Some(*shooter),
+                    team_of(self, *shooter),
+                    None,
+                )),
+                GameEvent::Reload { player } => pos_of(self, *player).map(|p| {
+                    cue(
+                        SoundKind::Reload,
+                        p,
+                        Some(*player),
+                        team_of(self, *player),
+                        None,
+                    )
+                }),
+                GameEvent::GrenadeDetonated { pos, .. } => {
+                    Some(cue(SoundKind::Explosion, *pos, None, Team::Spectator, None))
+                }
+                GameEvent::PlantStarted { player } | GameEvent::DefuseStarted { player, .. } => {
+                    pos_of(self, *player).map(|p| {
+                        cue(
+                            SoundKind::Bomb,
+                            p,
+                            Some(*player),
+                            team_of(self, *player),
+                            None,
+                        )
+                    })
+                }
+                GameEvent::BombPlanted { planter, pos, .. } => Some(cue(
+                    SoundKind::Bomb,
+                    *pos,
+                    Some(*planter),
+                    team_of(self, *planter),
+                    None,
+                )),
+                GameEvent::Damage {
+                    attacker,
+                    victim,
+                    from,
+                    ..
+                } if self.bots.contains_key(victim) => Some(cue(
+                    SoundKind::Hurt,
+                    *from,
+                    *attacker,
+                    attacker.map_or(Team::Spectator, |a| team_of(self, a)),
+                    Some(*victim),
+                )),
+                GameEvent::Kill { victim, .. } => {
+                    if let Some(p) = self.player(*victim) {
+                        let (t, at) = (p.team, p.mv.origin);
+                        if t.is_playing() {
+                            self.bot_boards[t as usize].deaths.push((at, now));
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if let Some(c) = c {
+                self.bot_sounds.push(c);
+            }
         }
     }
 

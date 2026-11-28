@@ -486,6 +486,18 @@ fn simulation_is_deterministic() {
 }
 
 #[test]
+fn competitive_bots_are_deterministic() {
+    let (a, ea) = bot_match("ps_citadel", "competitive", 10, 40.0, 7);
+    let (b, eb) = bot_match("ps_citadel", "competitive", 10, 40.0, 7);
+    assert_eq!(ea.len(), eb.len());
+    for (pa, pb) in a.iter_players().zip(b.iter_players()) {
+        assert_eq!(pa.mv.origin, pb.mv.origin);
+        assert_eq!(pa.view, pb.view);
+        assert_eq!(pa.health, pb.health);
+    }
+}
+
+#[test]
 #[ignore = "diagnostic: prints bot match statistics"]
 fn bot_match_report() {
     let t = std::time::Instant::now();
