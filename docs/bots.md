@@ -9,10 +9,10 @@ Objectif : **visée humaine et imparfaite, bon sens du jeu.** Les bots tournent 
 | Clé | Défaut | Sens |
 |---|---|---|
 | `bots` | 0 | bots ajoutés au démarrage |
-| `bot_difficulty` | 0.5 | ancien réglage unique, utilisé seulement sans table `[bots]` (`BotTuning::from_difficulty`) |
+| `bot_difficulty` | 0.5 | ancien réglage unique, utilisé seulement sans table `[bot]` (`BotTuning::from_difficulty`) |
 | `fill_with_bots` | `false` | complète les deux équipes jusqu'à `team_size` |
 
-Table `[bots]` (`BotTuning`, chaque valeur dans `[0, 1]`, `validate()` refuse le reste) :
+Table `[bot]` (au singulier : `bots` est déjà le nombre de bots ; `BotTuning`, chaque valeur dans `[0, 1]`, `validate()` refuse le reste) :
 
 | Clé | Défaut | Règle |
 |---|---|---|
@@ -24,7 +24,7 @@ Table `[bots]` (`BotTuning`, chaque valeur dans `[0, 1]`, `validate()` refuse le
 | `human_error` | 0.25 | erreurs occasionnelles : viseur mal placé, counter-strafe tardif, tir impatient |
 | `personality_spread` | 0.10 | écart d'un bot à l'autre (0 = bots identiques) |
 
-Préréglages (`BotTuning::preset`) : `easy`, `normal`, `hard`, `expert`, `smart` (bon jeu, mauvaise visée), `aimer` (l'inverse). `Sim::set_bot_tuning` change les réglages en cours de partie.
+préréglages (`BotTuning::preset`, `--bot-preset` côté serveur) : `easy`, `normal`, `hard`, `expert`, `smart` (bon jeu, mauvaise visée), `aimer` (l'inverse). `Sim::set_bot_tuning` change les réglages en cours de partie.
 
 Temps de réaction tiré à chaque nouveau contact, selon `mechanical_skill` : facile (0) 450–750 ms, normal (0.4) 280–450 ms, difficile (0.7) 200–320 ms, expert (1) 150–250 ms, plus le temps de perception (exposition) et d'acquisition de la visée.
 

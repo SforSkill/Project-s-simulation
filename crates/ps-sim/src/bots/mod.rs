@@ -189,6 +189,8 @@ pub struct BotBrain {
     /// Path searches this bot may still run this tick (shared budget set by
     /// the simulation, so a wave of replans never stalls one tick).
     pub path_tokens: u8,
+    /// The current intent just ended: decide again on the next tick.
+    redecide: bool,
     hold_spot: Option<Vec3>,
     hold_watch: Option<Vec3>,
     stage: [Option<Vec3>; 2],
@@ -239,6 +241,7 @@ impl BotBrain {
             callouts_seen: 0.0,
             outbox: Outbox::default(),
             path_tokens: 0,
+            redecide: false,
             hold_spot: None,
             hold_watch: None,
             stage: [None; 2],
@@ -505,7 +508,7 @@ impl BotBrain {
         self.last_flash = flash;
 
         let frozen = sim.mode().has_rounds() && sim.rules.players_frozen();
-        let mut critical = hurt || flashed_now;
+        let mut critical = hurt || flashed_now || std::mem::take(&mut self.redecide);
         if !frozen && ((tick + phase).is_multiple_of(PERCEPTION_DIV) || critical) {
             let holding = matches!(self.intent, Intent::Hold(_) | Intent::Regroup(_))
                 && me.mv.horizontal_speed() < 40.0;
@@ -1385,13 +1388,19 @@ impl BotBrain {
                 {
                     self.look_away_until = now + 1.1;
                 }
-                self.intent = Intent::Idle;
+                self.finish_intent();
             }
         }
         Some(Self::command(sim, me, b, view, 0))
     }
 
     // ------------------------------------------------------------------ execution
+
+    fn finish_intent(&mut self) {
+        self.intent = Intent::Idle;
+        self.reasons = ["intent finished", "", ""];
+        self.redecide = true;
+    }
 
     fn execute(&mut self, sim: &Sim, me: &Player, now: f64, dt: f32) -> UserCmd {
         let wanted = Self::wanted_slot(me);
@@ -1400,14 +1409,14 @@ impl BotBrain {
                 if let Some(cmd) = self.exec_engage(sim, me, id, now, dt) {
                     return cmd;
                 }
-                self.intent = Intent::Idle;
+                self.finish_intent();
                 self.aim.disengage();
             }
             Intent::Utility => {
                 if let Some(cmd) = self.exec_nade(sim, me, now, dt) {
                     return cmd;
                 }
-                self.intent = Intent::Idle;
+                self.finish_intent();
             }
             Intent::Plant => {
                 let carrying = me.inv.bomb && sim.bomb == BombState::Carried(me.id);
@@ -1771,7 +1780,7 @@ impl BotBrain {
                 self.nav.dest = None;
                 self.hold_spot = None;
                 self.roam = None;
-                self.intent = Intent::Idle;
+                self.finish_intent();
             }
         }
         self.nav.path.first().copied()

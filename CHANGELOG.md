@@ -5,7 +5,7 @@ Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https
 ## [Non publié]
 
 ### Ajouté
-- Bots à visée humaine et sens du jeu (`ps-sim::bots`) : réglages `BotTuning` (`[bots]` : `mechanical_skill`, `tactical_intelligence`, `teamwork`, `aggressiveness`, `reaction_variability`, `human_error`, `personality_spread`) et préréglages, rôles, perception séparée de la vérité du monde (vision, ouïe, mémoire), tableau d'équipe, plans compétitifs, grenades, `Sim::set_bot_tuning`, `Sim::bot_debug`. Voir [`docs/bots.md`](docs/bots.md).
+- Bots à visée humaine et sens du jeu (`ps-sim::bots`) : réglages `BotTuning` (`[bot]` : `mechanical_skill`, `tactical_intelligence`, `teamwork`, `aggressiveness`, `reaction_variability`, `human_error`, `personality_spread`) et préréglages, rôles, perception séparée de la vérité du monde (vision, ouïe, mémoire), tableau d'équipe, plans compétitifs, grenades, `Sim::set_bot_tuning`, `Sim::bot_debug`. Voir [`docs/bots.md`](docs/bots.md).
 - `NavGraph::path_with_cost` : A* avec coût supplémentaire et budget d'expansions ; composantes connexes pour rejeter un chemin impossible.
 - Banc `tests/bot_metrics.rs` et tests de garde (murs, fumée, flash, réaction, déterminisme compétitif).
 

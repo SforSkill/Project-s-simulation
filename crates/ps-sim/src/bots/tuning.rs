@@ -4,7 +4,7 @@
 use ps_sim_core::{DetRng, PlayerId};
 use serde::{Deserialize, Serialize};
 
-/// Server-side bot parameters (`[bots]` in `server.toml`). Every value is in
+/// Server-side bot parameters (`[bot]` in `server.toml`). Every value is in
 /// `[0, 1]`. These are starting points to calibrate, not validated values.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -118,7 +118,7 @@ impl BotTuning {
         ];
         for (k, v) in f {
             if !(0.0..=1.0).contains(&v) {
-                return Err(format!("bots.{k} doit être entre 0 et 1"));
+                return Err(format!("bot.{k} doit être entre 0 et 1"));
             }
         }
         Ok(())
