@@ -2256,8 +2256,8 @@ impl Sim {
                 self.bomb = BombState::Carried(id);
             }
         }
-        // Bots buy.
-        let bots: Vec<PlayerId> = self.bots.keys().copied().collect();
+        // Bots buy, in id order (team economy: the order matters).
+        let bots = self.bot_order.clone();
         for id in bots {
             crate::bots::bot_buy(self, id);
         }
