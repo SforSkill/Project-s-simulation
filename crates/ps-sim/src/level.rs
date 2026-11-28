@@ -49,6 +49,9 @@ pub struct NavGraph {
     pub edges: Vec<Vec<(u32, f32)>>,
     index: HashMap<(i32, i32, i32), u32>,
     columns: HashMap<(i32, i32), Vec<u32>>,
+    /// Weakly connected component of each node: a path between two
+    /// components is impossible, rejected without searching.
+    component: Vec<u32>,
 }
 
 pub const NAV_CELL: f32 = 32.0;
@@ -143,6 +146,7 @@ impl NavGraph {
                 }
             }
         }
+        g.compute_components();
         g
     }
 
@@ -176,6 +180,27 @@ impl NavGraph {
         id
     }
 
+    fn compute_components(&mut self) {
+        let n = self.nodes.len();
+        let mut parent: Vec<u32> = (0..n as u32).collect();
+        fn find(p: &mut [u32], mut x: u32) -> u32 {
+            while p[x as usize] != x {
+                p[x as usize] = p[p[x as usize] as usize];
+                x = p[x as usize];
+            }
+            x
+        }
+        for (a, edges) in self.edges.iter().enumerate() {
+            for &(b, _) in edges {
+                let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b));
+                if ra != rb {
+                    parent[ra.max(rb) as usize] = ra.min(rb);
+                }
+            }
+        }
+        self.component = (0..n as u32).map(|x| find(&mut parent, x)).collect();
+    }
+
     /// Node closest (vertically) to `p` in its column or a neighbour column.
     pub fn nearest(&self, p: Vec3) -> Option<u32> {
         let (i, j) = self.key_xz(p);
@@ -206,8 +231,25 @@ impl NavGraph {
 
     /// A* path between two positions, as a list of node positions.
     pub fn path(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
+        self.path_with_cost(from, to, |_| 0.0, 60_000)
+    }
+
+    /// A* path where an edge toward `node` costs `1 + extra(node)` times its
+    /// length (tactical avoidance of believed danger). `extra` is clamped to
+    /// `[0, 4]` so the distance heuristic stays admissible; the search gives up
+    /// after `max_expanded` nodes.
+    pub fn path_with_cost(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        extra: impl Fn(Vec3) -> f32,
+        max_expanded: u32,
+    ) -> Option<Vec<Vec3>> {
         let s = self.nearest(from)?;
         let t = self.nearest(to)?;
+        if self.component.get(s as usize) != self.component.get(t as usize) {
+            return None;
+        }
         let goal = self.nodes[t as usize];
         #[derive(PartialEq)]
         struct Item(f32, u32);
@@ -222,33 +264,38 @@ impl NavGraph {
                 Some(self.cmp(o))
             }
         }
-        let mut g_cost: HashMap<u32, f32> = HashMap::new();
-        let mut came: HashMap<u32, u32> = HashMap::new();
+        // Dense tables: much faster than hash maps for the bots' searches.
+        let mut g_cost = vec![f32::INFINITY; self.nodes.len()];
+        let mut came = vec![u32::MAX; self.nodes.len()];
         let mut open = BinaryHeap::new();
-        g_cost.insert(s, 0.0);
+        g_cost[s as usize] = 0.0;
         open.push(Item(self.nodes[s as usize].distance(goal), s));
         let mut expanded = 0;
-        while let Some(Item(_, n)) = open.pop() {
+        while let Some(Item(f, n)) = open.pop() {
+            // Stale heap entry (a shorter way to `n` was found since).
+            if f > g_cost[n as usize] + self.nodes[n as usize].distance(goal) + 0.01 {
+                continue;
+            }
             if n == t {
                 let mut out = vec![self.nodes[n as usize]];
                 let mut c = n;
-                while let Some(&p) = came.get(&c) {
-                    out.push(self.nodes[p as usize]);
-                    c = p;
+                while came[c as usize] != u32::MAX {
+                    c = came[c as usize];
+                    out.push(self.nodes[c as usize]);
                 }
                 out.reverse();
                 return Some(out);
             }
             expanded += 1;
-            if expanded > 60_000 {
+            if expanded > max_expanded {
                 return None;
             }
-            let gn = g_cost[&n];
+            let gn = g_cost[n as usize];
             for &(m, w) in &self.edges[n as usize] {
-                let ng = gn + w;
-                if g_cost.get(&m).is_none_or(|&old| ng < old) {
-                    g_cost.insert(m, ng);
-                    came.insert(m, n);
+                let ng = gn + w * (1.0 + extra(self.nodes[m as usize]).clamp(0.0, 4.0));
+                if ng < g_cost[m as usize] {
+                    g_cost[m as usize] = ng;
+                    came[m as usize] = n;
                     open.push(Item(ng + self.nodes[m as usize].distance(goal), m));
                 }
             }
