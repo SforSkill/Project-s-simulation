@@ -22,8 +22,10 @@ Elles sont appliquées par `ps-weapons` et vérifiées par ses tests.
    (`accurate_fraction` × vitesse max de l'arme), la balle part exactement là où
    pointent la vue et le recul accumulé. Le premier tir est exact.
 2. **Recul à motif fixe** par arme (`recoil_pattern`, en degrés). L'indice de
-   tir récupère en continu (`recoil_recovery`, après `recoil_recovery_delay`) :
-   les mêmes entrées donnent toujours la même rafale. Aucun recul aléatoire.
+   tir récupère en continu après `recoil_recovery_delay`, de façon analytique
+   (indépendante du framerate) : `di/dt = -recoil_decay_exp·i - recoil_recovery`
+   (terme exponentiel, défaut 0, + terme linéaire en tirs/s). Réticule, balle
+   suivante et récupération partagent le même indice (`HandState`). Les mêmes entrées donnent toujours la même rafale. Aucun recul aléatoire.
 3. **Dispersion aléatoire uniquement en mouvement** : au-delà du seuil
    (`move_spread`, croissant avec la vitesse réelle) ou en l'air (`air_spread`).
 4. **Dégâts déterministes** :

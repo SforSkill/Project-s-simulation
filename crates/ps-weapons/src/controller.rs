@@ -80,6 +80,27 @@ pub struct WeaponInput {
     pub can_fire: bool,
 }
 
+/// Recoil index `i0` after `since` seconds of recovery (the delay is already removed).
+/// Solves `di/dt = -recoil_decay_exp * i - recoil_recovery` in closed form, clamped
+/// at 0: an exponential term (fast when the index is high, like the CS:GO aim-punch
+/// decay) plus a linear term (finishes the tail). With `recoil_decay_exp = 0` this is
+/// the plain linear recovery of `recoil_recovery` shots per second.
+pub fn recoil_index_after(w: &WeaponDef, i0: f32, since: f64) -> f32 {
+    if since <= 0.0 || i0 <= 0.0 {
+        return i0.max(0.0);
+    }
+    let k = w.recoil_decay_exp as f64;
+    let c = w.recoil_recovery as f64;
+    let i0 = i0 as f64;
+    let v = if k > 1e-9 {
+        let a = c / k;
+        (i0 + a) * (-k * since).exp() - a
+    } else {
+        i0 - c * since
+    };
+    v.max(0.0) as f32
+}
+
 impl HandState {
     /// State after drawing a weapon at `time`.
     pub fn deploy(w: &WeaponDef, time: f64, keep_recoil: Option<&HandState>) -> HandState {
@@ -95,10 +116,11 @@ impl HandState {
         h
     }
 
-    /// Recoil shot counter at `time`, including recovery.
+    /// Recoil shot counter at `time`, including recovery. Analytic in `time` (no
+    /// per-frame integration): see `recoil_index_after`.
     pub fn recoil_index_at(&self, w: &WeaponDef, time: f64) -> f32 {
-        let since = (time - self.last_shot - w.recoil_recovery_delay as f64).max(0.0) as f32;
-        (self.recoil_index - w.recoil_recovery * since).max(0.0)
+        let since = (time - self.last_shot - w.recoil_recovery_delay as f64).max(0.0);
+        recoil_index_after(w, self.recoil_index, since)
     }
 
     /// Current recoil offset (for the HUD and the cosmetic camera kick).
@@ -425,6 +447,127 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// Rifle of `configs/weapons.toml` (pattern copied), with a given exponential term.
+    fn real_rifle(decay_exp: f32) -> WeaponDef {
+        let mut pattern = vec![
+            [0.0, 0.0],
+            [0.45, 0.0],
+            [1.05, 0.05],
+            [1.8, 0.1],
+            [2.6, 0.05],
+            [3.4, -0.05],
+            [4.1, -0.15],
+            [4.7, -0.1],
+            [5.15, 0.15],
+            [5.5, 0.5],
+            [5.75, 0.9],
+            [5.9, 1.3],
+            [6.0, 1.55],
+            [6.1, 1.6],
+            [6.2, 1.4],
+            [6.3, 1.0],
+            [6.35, 0.5],
+            [6.4, 0.0],
+            [6.45, -0.5],
+            [6.5, -0.95],
+            [6.55, -1.3],
+            [6.6, -1.5],
+            [6.65, -1.55],
+            [6.7, -1.4],
+            [6.75, -1.1],
+            [6.8, -0.7],
+            [6.85, -0.3],
+            [6.9, 0.05],
+            [6.95, 0.35],
+            [7.0, 0.55],
+        ];
+        pattern.shrink_to_fit();
+        WeaponDef {
+            recoil_pattern: pattern,
+            recoil_recovery: 9.0,
+            recoil_recovery_delay: 0.12,
+            recoil_decay_exp: decay_exp,
+            ..Default::default()
+        }
+    }
+
+    /// Seconds after the last shot until the recoil magnitude is below 0.1 degree.
+    fn time_to_neutral(w: &WeaponDef, shots: f32) -> f64 {
+        let mag = |t: f64| {
+            let h = HandState {
+                recoil_index: shots,
+                last_shot: 0.0,
+                ..Default::default()
+            };
+            let (p, y) = h.recoil_now(w, t);
+            p.hypot(y)
+        };
+        let (mut lo, mut hi) = (0.0f64, 10.0f64);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if mag(mid) < 0.1 { hi = mid } else { lo = mid }
+        }
+        hi
+    }
+
+    #[test]
+    fn recovery_time_report_and_budget() {
+        // Run with `--nocapture` to print the before (linear) / after (exp) table.
+        let (old, new) = (real_rifle(0.0), real_rifle(6.0));
+        for n in [1.0, 3.0, 5.0, 15.0, 30.0] {
+            let (a, b) = (time_to_neutral(&old, n), time_to_neutral(&new, n));
+            println!("{n:>4} shots: linear {a:.3}s -> exp {b:.3}s");
+            assert!(b <= a);
+        }
+        assert!(time_to_neutral(&new, 30.0) < 0.8);
+        assert!(time_to_neutral(&old, 30.0) > 3.0);
+    }
+
+    #[test]
+    fn recoil_recovery_is_framerate_independent() {
+        let w = real_rifle(6.0);
+        let h = HandState {
+            recoil_index: 30.0,
+            last_shot: 0.0,
+            ..Default::default()
+        };
+        // Stateless analytic function: sampling at any rate, or at 128 ticks, gives
+        // identical values at common instants (multiples of 1/7680 s).
+        for t_ms in [150.0f64, 300.0, 450.0, 600.0] {
+            let t = t_ms / 1000.0;
+            let reference = h.recoil_now(&w, t);
+            for hz in [60.0f64, 128.0, 144.0, 240.0, 500.0] {
+                // Walk to `t` in frames of 1/hz (state is never mutated by sampling).
+                let mut now = 0.0;
+                while now + 1.0 / hz <= t + 1e-12 {
+                    now += 1.0 / hz;
+                    let _ = h.recoil_now(&w, now);
+                }
+                let at_t = h.recoil_now(&w, t);
+                assert!((at_t.0 - reference.0).abs() < 1e-5 && (at_t.1 - reference.1).abs() < 1e-5);
+            }
+        }
+        // Splitting a recovery into steps does not change it (semigroup property is
+        // not needed: the shot only re-bases the index at the shot instant).
+        let a = recoil_index_after(&w, 30.0, 0.4);
+        assert!((a - h.recoil_index_at(&w, 0.12 + 0.4)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn exp_recovery_is_continuous_monotonic_and_reaches_zero() {
+        let w = real_rifle(6.0);
+        let mut prev = 30.0f32;
+        for i in 0..2000 {
+            let v = recoil_index_after(&w, 30.0, i as f64 * 0.001);
+            assert!(v <= prev + 1e-6 && v >= 0.0);
+            prev = v;
+        }
+        assert_eq!(prev, 0.0);
+        // Zero exponential term keeps the legacy linear behaviour.
+        let lin = real_rifle(0.0);
+        assert!((recoil_index_after(&lin, 30.0, 1.0) - 21.0).abs() < 1e-5);
     }
 
     #[test]
