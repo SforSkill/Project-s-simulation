@@ -163,8 +163,11 @@ pub struct WeaponDef {
     pub unscoped_move_spread_mult: f32,
     /// Cumulative recoil pattern: (pitch up, yaw left) in degrees for shot index i.
     pub recoil_pattern: Vec<[f32; 2]>,
-    /// Recoil shot-counter recovery, in shots per second.
+    /// Linear term of the recoil shot-counter recovery, in shots per second.
     pub recoil_recovery: f32,
+    /// Exponential term of the recovery (1/s, 0 = purely linear): the index follows
+    /// `di/dt = -recoil_decay_exp * i - recoil_recovery` once the delay has elapsed.
+    pub recoil_decay_exp: f32,
     /// Delay after the last shot before recovery starts (s).
     pub recoil_recovery_delay: f32,
     /// Speed reduction applied to an unarmored target hit by this weapon.
@@ -208,6 +211,7 @@ impl Default for WeaponDef {
             unscoped_move_spread_mult: 1.0,
             recoil_pattern: vec![[0.0, 0.0]],
             recoil_recovery: 10.0,
+            recoil_decay_exp: 0.0,
             recoil_recovery_delay: 0.0,
             tagging: 0.3,
             zoom: ZoomDef::default(),
