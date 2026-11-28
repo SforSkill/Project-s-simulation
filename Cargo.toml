@@ -20,13 +20,13 @@ publish = false
 repository = "https://github.com/SforSkill/Project-s-simulation"
 
 [workspace.dependencies]
-ps-sim-core = { path = "crates/ps-sim-core", version = "0.1.0" }
-ps-physics = { path = "crates/ps-physics", version = "0.1.0" }
-ps-movement = { path = "crates/ps-movement", version = "0.1.0" }
-ps-weapons = { path = "crates/ps-weapons", version = "0.1.0" }
-ps-hitreg = { path = "crates/ps-hitreg", version = "0.1.0" }
-ps-rules = { path = "crates/ps-rules", version = "0.1.0" }
-ps-sim = { path = "crates/ps-sim", version = "0.1.0" }
+ps-sim-core = { path = "crates/ps-sim-core" }
+ps-physics = { path = "crates/ps-physics" }
+ps-movement = { path = "crates/ps-movement" }
+ps-weapons = { path = "crates/ps-weapons" }
+ps-hitreg = { path = "crates/ps-hitreg" }
+ps-rules = { path = "crates/ps-rules" }
+ps-sim = { path = "crates/ps-sim" }
 
 ps-types = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.0" }
 ps-replay = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.0" }
