@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   rust:
-    uses: SforSkill/Project-s-docs/.github/workflows/rust.yml@ad2e816d8448a4bec8372f517a6e5135b92a7d9a # v0.2.0, remplacé par le tag une fois posé
+    uses: SforSkill/Project-s-docs/.github/workflows/rust.yml@64f341283b71c6e024483f40aa4123875ed13fd8 # v0.2.0, remplacé par le tag une fois posé
     with:
-      tools-ref: ad2e816d8448a4bec8372f517a6e5135b92a7d9a
+      tools-ref: 64f341283b71c6e024483f40aa4123875ed13fd8
       content: true
