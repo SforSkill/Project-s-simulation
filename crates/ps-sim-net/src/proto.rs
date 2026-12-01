@@ -176,6 +176,8 @@ pub mod eflags {
     pub const NO_WEAPON: u16 = 2048;
     /// Not currently visible: last known / audible position only.
     pub const STALE: u16 = 4096;
+    /// Inspecting the weapon (cosmetic, cancelled by fire / reload / switch).
+    pub const INSPECTING: u16 = 8192;
 }
 
 pub fn q_pos(p: Vec3) -> [i32; 3] {
