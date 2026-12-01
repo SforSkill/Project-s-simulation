@@ -2,6 +2,13 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.3.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.2.0...v0.3.0) (2026-12-01)
+
+
+### Features
+
+* **net:** drapeau d'entité INSPECTING (inspection d'arme visible) ([#4](https://github.com/SforSkill/Project-s-simulation/issues/4)) ([be00766](https://github.com/SforSkill/Project-s-simulation/commit/be00766a9815d0bd58704b667e68d6d472f00a57))
+
 ## [0.2.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
