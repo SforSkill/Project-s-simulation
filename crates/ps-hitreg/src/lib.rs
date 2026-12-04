@@ -9,6 +9,7 @@
 
 use glam::Vec3;
 use ps_sim_core::Aabb;
+use ps_sim_core::DetMath;
 use ps_sim_core::math::wrap_degrees;
 use ps_weapons::HitGroup;
 use serde::{Deserialize, Serialize};
@@ -124,7 +125,7 @@ pub struct Hitboxes {
 
 /// Places the hitboxes for a pose.
 pub fn hitboxes(p: &Pose) -> Hitboxes {
-    let (s, c) = p.yaw.to_radians().sin_cos();
+    let (s, c) = p.yaw.to_radians().det_sin_cos();
     let right = Vec3::new(c, 0.0, -s);
     let back = Vec3::new(s, 0.0, c);
     let duck = p.duck.clamp(0.0, 1.0);

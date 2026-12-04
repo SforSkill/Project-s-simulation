@@ -1,6 +1,7 @@
 //! Deterministic damage rules.
 
 use crate::defs::WeaponDef;
+use ps_sim_core::DetMath;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,7 +42,7 @@ impl HitGroup {
 
 /// CS:GO-style range falloff: `damage × range_modifier^(distance / 500)`.
 pub fn distance_falloff(w: &WeaponDef, distance: f32) -> f32 {
-    w.range_modifier.powf(distance.max(0.0) / 500.0)
+    w.range_modifier.det_powf(distance.max(0.0) / 500.0)
 }
 
 /// Splits raw damage between health and armor (CS:GO rules): kevlar protects
@@ -98,7 +99,7 @@ pub fn penetrate(damage: &mut f32, power: &mut f32, m: PenetrationInput) -> bool
         return false;
     }
     *power -= cost;
-    *damage *= (1.0 - m.entry_loss) * m.retention_per_unit.powf(m.thickness);
+    *damage *= (1.0 - m.entry_loss) * m.retention_per_unit.det_powf(m.thickness);
     *damage > 1.0
 }
 
@@ -148,7 +149,7 @@ mod tests {
         let mut p = 2.0;
         assert!(penetrate(&mut d, &mut p, wood));
         assert!((p - 1.5).abs() < 1e-6);
-        assert!((d - 36.0 * 0.9 * 0.99f32.powf(8.0)).abs() < 1e-4);
+        assert!((d - 36.0 * 0.9 * 0.99f32.det_powf(8.0)).abs() < 1e-4);
         assert!(!penetrate(&mut d, &mut p, concrete));
         let solid = PenetrationInput {
             modifier: 0.0,

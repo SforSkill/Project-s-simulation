@@ -4,6 +4,7 @@
 
 use super::tuning::Skill;
 use glam::Vec3;
+use ps_sim_core::DetMath;
 use ps_sim_core::math::{forward_to_angles, wrap_degrees};
 use ps_sim_core::{DetRng, PlayerId, ViewAngles};
 
@@ -55,7 +56,7 @@ impl Aim {
             mag *= 2.0;
         }
         let a = rng.range_f32(0.0, std::f32::consts::TAU);
-        self.offset = (a.sin() * mag * 0.6, a.cos() * mag);
+        self.offset = (a.det_sin() * mag * 0.6, a.det_cos() * mag);
         self.offset_at = now;
         self.track_vel = Vec3::ZERO;
         self.obs_time = now;
@@ -89,7 +90,7 @@ impl Aim {
     /// Remaining crosshair error from the acquisition (deg).
     pub fn offset_now(&self, now: f64, skill: &Skill) -> (f32, f32) {
         let t = (now - self.offset_at) as f32;
-        let k = (-t / skill.settle.max(0.02)).exp();
+        let k = (-t / skill.settle.max(0.02)).det_exp();
         // Small residual error that never fully disappears.
         let floor = 0.15 + 0.5 * (1.0 - skill.mech);
         let fy = self.offset.1 * k;
@@ -163,5 +164,5 @@ pub fn angles_to(eye: Vec3, point: Vec3) -> ViewAngles {
 pub fn angle_between(a: ViewAngles, b: ViewAngles) -> f32 {
     wrap_degrees(a.yaw - b.yaw)
         .abs()
-        .hypot((a.pitch - b.pitch).abs())
+        .det_hypot((a.pitch - b.pitch).abs())
 }

@@ -2,6 +2,7 @@
 
 use crate::defs::{WeaponDef, WeaponKind};
 use crate::spread::recoil_offset;
+use ps_sim_core::DetMath;
 use ps_sim_core::cmd::Buttons;
 
 /// Ammunition of one gun.
@@ -94,7 +95,7 @@ pub fn recoil_index_after(w: &WeaponDef, i0: f32, since: f64) -> f32 {
     let i0 = i0 as f64;
     let v = if k > 1e-9 {
         let a = c / k;
-        (i0 + a) * (-k * since).exp() - a
+        (i0 + a) * (-k * since).det_exp() - a
     } else {
         i0 - c * since
     };
@@ -502,7 +503,7 @@ mod tests {
                 ..Default::default()
             };
             let (p, y) = h.recoil_now(w, t);
-            p.hypot(y)
+            p.det_hypot(y)
         };
         let (mut lo, mut hi) = (0.0f64, 10.0f64);
         for _ in 0..60 {

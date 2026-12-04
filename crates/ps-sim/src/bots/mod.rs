@@ -10,6 +10,7 @@
 //! enemy noticed, damage taken, flash) trigger an immediate re-evaluation.
 //! See `docs/bots.md`.
 
+use ps_sim_core::DetMath;
 pub mod aim;
 pub mod perception;
 pub mod team;
@@ -203,7 +204,7 @@ pub struct BotBrain {
 fn disc(rng: &mut DetRng, r: f32) -> Vec3 {
     let a = rng.range_f32(0.0, std::f32::consts::TAU);
     let d = r * rng.next_f32().sqrt();
-    Vec3::new(a.cos() * d, 0.0, a.sin() * d)
+    Vec3::new(a.det_cos() * d, 0.0, a.det_sin() * d)
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -1127,7 +1128,7 @@ impl BotBrain {
         let mut close = 0.0;
         for k in 0..4 {
             let a = k as f32 * std::f32::consts::FRAC_PI_2;
-            let d = Vec3::new(a.cos(), 0.0, a.sin());
+            let d = Vec3::new(a.det_cos(), 0.0, a.det_sin());
             let tr = sim
                 .level
                 .world
@@ -1151,7 +1152,7 @@ impl BotBrain {
         for k in 0..8 {
             let a = (start + k) as f32 * std::f32::consts::TAU / 8.0;
             let r = 500.0 + 300.0 * self.rng.next_f32();
-            let q = bomb + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
+            let q = bomb + Vec3::new(a.det_cos() * r, 0.0, a.det_sin() * r);
             let Some(i) = nav.nearest(q) else { continue };
             let n = nav.nodes[i as usize];
             if n.distance(bomb) > 350.0
@@ -1179,7 +1180,7 @@ impl BotBrain {
         for k in 0..10 {
             let a = k as f32 * std::f32::consts::TAU / 10.0;
             let r = 180.0 + 140.0 * (k % 3) as f32;
-            let q = me.mv.origin + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
+            let q = me.mv.origin + Vec3::new(a.det_cos() * r, 0.0, a.det_sin() * r);
             let Some(i) = nav.nearest(q) else { continue };
             let n = nav.nodes[i as usize];
             if sim.level.world.line_of_sight(n + Vec3::Y * eye_h, t) {
@@ -1319,8 +1320,8 @@ impl BotBrain {
         while p <= 70.0 {
             // Same mapping as `throw_params`: view pitch → throw pitch.
             let tp = (10.0 + p * 100.0 / 90.0).clamp(-89.0, 89.0).to_radians();
-            let vy = speed * tp.sin();
-            let vh = (speed * tp.cos()).max(1.0);
+            let vy = speed * tp.det_sin();
+            let vh = (speed * tp.det_cos()).max(1.0);
             // Height when the grenade reaches the target's horizontal distance.
             let t = horiz / vh;
             let y = vy * t - 0.5 * g * t * t;
@@ -1624,7 +1625,7 @@ impl BotBrain {
                             c
                         } else {
                             let a = self.slot as f32 * 1.3;
-                            c + Vec3::new(a.cos(), 0.0, a.sin()) * 220.0
+                            c + Vec3::new(a.det_cos(), 0.0, a.det_sin()) * 220.0
                         }
                     });
                     (target, false)
@@ -1922,7 +1923,7 @@ impl BotBrain {
         let hits = me.stats.hits - self.trig.hits0;
         // Angular size of the aimed part: torso ~13 u, head ~4.5 u.
         let half = if point == c.head { 4.5 } else { 13.0 };
-        let size = (half / dist.max(50.0)).atan().to_degrees();
+        let size = (half / dist.max(50.0)).det_atan().to_degrees();
         // The longer the bot waits for a perfect picture, the less it waits.
         let waited = (now - self.trig.wait_from).clamp(0.0, 2.0) as f32;
         let tol = size * (0.9 + 1.2 * self.trig.impatience) * (1.0 + 0.6 * waited) + 0.2;

@@ -8,6 +8,7 @@
 //! * FOV: CS:GO defines `fov 90` as the horizontal FOV of a 4:3 image; wider screens
 //!   get more horizontal FOV (Hor+), the vertical FOV stays 73.74°.
 
+use crate::DetMath;
 use serde::{Deserialize, Serialize};
 
 pub const CSGO_M_YAW: f32 = 0.022;
@@ -63,14 +64,14 @@ pub const CSGO_FOV_4_3: f32 = 90.0;
 
 /// Vertical FOV (degrees) corresponding to a horizontal FOV defined at 4:3.
 pub fn vertical_fov_from_fov43(fov43_deg: f32) -> f32 {
-    let h = (fov43_deg.to_radians() * 0.5).tan();
-    (2.0 * (h * 3.0 / 4.0).atan()).to_degrees()
+    let h = (fov43_deg.to_radians() * 0.5).det_tan();
+    (2.0 * (h * 3.0 / 4.0).det_atan()).to_degrees()
 }
 
 /// Horizontal FOV on a screen of the given aspect ratio (Hor+).
 pub fn horizontal_fov(fov43_deg: f32, aspect: f32) -> f32 {
     let v = vertical_fov_from_fov43(fov43_deg).to_radians();
-    (2.0 * ((v * 0.5).tan() * aspect).atan()).to_degrees()
+    (2.0 * ((v * 0.5).det_tan() * aspect).det_atan()).to_degrees()
 }
 
 #[cfg(test)]

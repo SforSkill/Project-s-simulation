@@ -15,6 +15,7 @@ use ps_movement::controller::{MoveInput, hull_for, simulate_segment};
 use ps_physics::map::{SpawnDef, TargetKind};
 use ps_physics::world::RaySegment;
 use ps_rules::{BombStatus, Match, MatchEvent, Mode, Phase, RulesConfig, add_money};
+use ps_sim_core::DetMath;
 use ps_sim_core::cmd::{Buttons, UserCmd};
 use ps_sim_core::math::offset_direction;
 use ps_sim_core::{Aabb, DetRng, MAX_PLAYERS, PlayerId, Team, TickRate, ViewAngles};
@@ -1833,7 +1834,7 @@ impl Sim {
                 continue;
             }
             let falloff = 1.0 - (d / cfg.he_radius);
-            let raw = cfg.he_damage * falloff.powf(1.3);
+            let raw = cfg.he_damage * falloff.det_powf(1.3);
             if raw >= 1.0 {
                 hits.push((v.id, raw));
             }
@@ -1870,7 +1871,7 @@ impl Sim {
             } else {
                 0.1 + 0.3 * (1.0 + dot)
             };
-            let dist = (1.0 - (d / cfg.flash_range).powf(1.5)).clamp(0.0, 1.0);
+            let dist = (1.0 - (d / cfg.flash_range).det_powf(1.5)).clamp(0.0, 1.0);
             let k = angle * dist;
             if k < 0.05 {
                 continue;
@@ -2055,7 +2056,7 @@ impl Sim {
                 }
                 let d = v.mv.origin.distance(pos);
                 let sigma = 1750.0 / 3.0;
-                let raw = 500.0 * (-(d * d) / (2.0 * sigma * sigma)).exp();
+                let raw = 500.0 * (-(d * d) / (2.0 * sigma * sigma)).det_exp();
                 if raw > 1.0 {
                     hits.push((v.id, raw));
                 }
