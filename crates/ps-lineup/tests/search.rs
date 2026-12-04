@@ -271,3 +271,60 @@ fn revalidation_follows_map_changes() {
     // Commands reproduce the exact position and aim.
     assert!(rec.commands().starts_with("setpos "));
 }
+
+/// Perturbed placements are never dropped silently: a spot off a ledge is a
+/// failure (in the denominator), a spot inside a wall is counted as invalid.
+#[test]
+fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
+    use ps_lineup::Stance;
+    use ps_lineup::robust::{ErrorModel, robustness};
+    use ps_lineup::target::Target;
+    use ps_lineup::throw::{ThrowMode, ThrowSpec};
+    use ps_sim_core::ViewAngles;
+    use ps_weapons::GrenadeKind;
+
+    // A 64-high platform (x 1000..1200, z -100..100) on the yard floor.
+    let mut def = common::yard();
+    def.brushes.push(common::bx(
+        (1000.0, 0.0, -100.0),
+        (1200.0, 64.0, 100.0),
+        "concrete",
+    ));
+    let (w, _) = common::world_and_sim(def);
+    let model = ErrorModel {
+        pos_sigma: 40.0,
+        angle_sigma_deg: 0.0,
+    };
+    let spec = |feet: Vec3| ThrowSpec {
+        kind: GrenadeKind::Smoke,
+        feet,
+        view: ViewAngles::new(-30.0, 0.0),
+        stance: Stance::Standing,
+        mode: ThrowMode::Full,
+    };
+    // Lands anywhere: only the placement can fail.
+    let anywhere = Target::Point {
+        pos: Vec3::ZERO,
+        radius: 1.0e6,
+    };
+
+    // On the platform edge: about half the perturbed spots are off it.
+    let edge = w
+        .snap_to_floor(Vec3::new(1190.0, 80.0, 0.0), Stance::Standing, 64.0)
+        .expect("platform top");
+    assert!(w.can_stand(edge, Stance::Standing));
+    let r = robustness(&w, &spec(edge), &anywhere, model, 400, 0.0, 7);
+    assert_eq!(r.trials, 400);
+    assert!(r.successes < r.trials, "ledge falls must count as failures");
+    assert!(r.rate > 0.2 && r.rate < 0.8, "rate {}", r.rate);
+
+    // Against the platform side, on the floor: spots inside it are invalid,
+    // reported, and not counted as successes or failures.
+    let side = w
+        .snap_to_floor(Vec3::new(1230.0, 16.0, 0.0), Stance::Standing, 64.0)
+        .expect("yard floor");
+    assert!(w.can_stand(side, Stance::Standing));
+    let r = robustness(&w, &spec(side), &anywhere, model, 400, 0.0, 7);
+    assert!(r.invalid > 0, "spots inside the platform are reported");
+    assert_eq!(r.trials, 400);
+}

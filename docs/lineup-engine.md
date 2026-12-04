@@ -88,7 +88,10 @@ atomiques ; résultat déterministe à requête égale (testé).
 
 Erreur humaine gaussienne : position horizontale σ = tolérance du repère,
 angles σ = 0,25° avec repère de visée, 1° sans. Chaque essai est re-simulé
-nativement ; un essai dont la position ne tient pas est ignoré. Taux de
+nativement. Une position perturbée qui quitte le sol (au-delà d'un rebord) ou
+où le joueur ne tient pas compte comme un **échec** : il ne lance pas d'où il
+faut. Une position dans un mur est physiquement impossible : elle est comptée
+à part (`invalid`), hors du dénominateur, et signalée. Taux de
 succès avec intervalle de Wilson à 95 %, arrêt dès que la largeur passe sous
 le seuil (au moins 32 essais). `tolerance_map` donne la grille yaw × pitch de
 succès et les tolérances contiguës.

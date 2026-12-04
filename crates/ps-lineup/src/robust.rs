@@ -33,9 +33,17 @@ impl ErrorModel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Robustness {
-    /// Perturbed throws that could be performed (the perturbed spot stands).
+    /// Perturbed reproductions counted in the rate: the throws performed, plus
+    /// the placements that left the floor (a player stepping off a ledge does
+    /// not throw from the intended spot: a reproduction failure).
     pub trials: u32,
     pub successes: u32,
+    /// Perturbed placements that are physically impossible (hull inside a
+    /// wall): the error model drew a spot no player can occupy. Reported, not
+    /// counted in `trials`. A high share means the Gaussian model is a poor
+    /// fit next to this wall, not that the lineup is robust.
+    #[serde(default)]
+    pub invalid: u32,
     pub rate: f32,
     /// 95 % Wilson score interval of the success rate.
     pub ci_low: f32,
@@ -81,20 +89,26 @@ pub fn robustness(
     seed: u64,
 ) -> Robustness {
     let mut rng = DetRng::for_key(seed, 0x6c69_6e65, 0x7570);
-    let (mut trials, mut successes) = (0u32, 0u32);
-    let mut attempts = 0u32;
-    while trials < max_trials && attempts < max_trials * 4 {
-        attempts += 1;
+    let (mut trials, mut successes, mut invalid) = (0u32, 0u32, 0u32);
+    while trials < max_trials && trials + invalid < max_trials * 4 {
         let off = Vec3::new(gaussian(&mut rng), 0.0, gaussian(&mut rng)) * model.pos_sigma;
         let dp = gaussian(&mut rng) * model.angle_sigma_deg;
         let dy = gaussian(&mut rng) * model.angle_sigma_deg;
-        let Some(feet) = world.snap_to_floor(spec.feet + off + Vec3::Y * 8.0, spec.stance, 24.0)
-        else {
-            continue;
-        };
-        if !world.can_stand(feet, spec.stance) {
+        let lifted = spec.feet + off + Vec3::Y * 8.0;
+        if world.in_solid(lifted + Vec3::Y, spec.stance) {
+            // Inside a wall: a spot no player can occupy.
+            invalid += 1;
             continue;
         }
+        // No floor within reach (stepped off a ledge) or no standing there:
+        // the player does not throw from the intended spot, a failure.
+        let Some(feet) = world
+            .snap_to_floor(lifted, spec.stance, 24.0)
+            .filter(|&f| world.can_stand(f, spec.stance))
+        else {
+            trials += 1;
+            continue;
+        };
         let s = ThrowSpec {
             feet,
             view: ViewAngles::new(spec.view.pitch + dp, spec.view.yaw + dy),
@@ -116,6 +130,7 @@ pub fn robustness(
     Robustness {
         trials,
         successes,
+        invalid,
         rate: if trials == 0 {
             0.0
         } else {
