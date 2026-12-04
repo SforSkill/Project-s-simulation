@@ -187,18 +187,17 @@ setstance standing|crouched
   - `ps-sim-net/tests/training.rs` : refus hors entraînement, replay identique au hash près ;
   - `ps-lineup/tests/training.rs` : le bloc texte d'un lineup, appliqué dans un vrai match d'entraînement, détone **au bit près** là où le moteur l'avait prédit (lancer complet debout, lob accroupi) ; refus dans un mur, hors carte, NaN, bot.
 
-### Côté serveur et client (non intégré)
+### Protocole (`GAME_PROTOCOL` 2)
 
-Le serveur dépend de la simulation v0.2.0 et le client a des modifications locales en cours. L'intégration demande une version de la simulation, puis :
+Défini ici dans `ps-sim-net::proto`, appliqué par le serveur et le client :
 
-1. Un message client → serveur portant la ligne ou le `Teleport`.
-2. Le serveur impose le slot de la connexion (jamais celui annoncé par le client) et n'accepte que dans une session `training`.
-3. Une limite de débit par joueur et une taille de ligne bornée (environ 256 octets). Le texte fautif renvoyé dans un message doit être tronqué.
-4. L'appel à `Recorder::input` uniquement après un `apply` réussi, au même tick, entre deux `step`. Un refus enregistré rendrait le replay illisible.
-5. Un message serveur → client pour recaler la prédiction et la vue. Sinon les commandes en attente écrasent l'angle au tick suivant.
-6. Une trace de la commande (slot, tick), sans donnée personnelle.
+1. `ClientMsg::Training(ligne)` : une ligne de console (`setpos`, `setang`, `setstance`, `getpos`) d'au plus `TRAINING_LINE_MAX` (256) octets.
+2. Le serveur impose le slot de la connexion (jamais un slot annoncé par le client) et n'accepte que dans une session `training`. Il limite le débit par joueur et tronque le texte fautif renvoyé dans un `Notice`.
+3. Il appelle `Recorder::input` uniquement après un `apply` réussi, au même tick, entre deux `step`. Un refus enregistré rendrait le replay illisible.
+4. Après une commande acceptée, `ServerMsg::Placement(Teleport)` (lu par `Sim::training_placement`) recale la prédiction et la vue du client. Sinon les commandes en attente écrasent l'angle au tick suivant. `getpos` répond par un `Notice` contenant le bloc de `Teleport::console`.
+5. Le serveur trace la commande (slot, tick), sans donnée personnelle.
 
-`GAME_PROTOCOL` passera alors à 2 (`Project-s-docs/API_CONTRACTS.md`).
+Les variantes sont ajoutées en dernier : les étiquettes postcard du protocole 1 ne bougent pas (test `training_messages_are_appended`), mais un client 1 est refusé par la vérification de version du `Join`.
 
 ## Moteur dans le navigateur (`ps-lineup-wasm`)
 
