@@ -182,12 +182,22 @@ impl Sim {
         // Lag compensation must not interpolate across the jump.
         let pose = self.pose_of(id);
         let time = self.tick as f64;
-        self.history[id.0 as usize].push(PoseRecord {
+        let record = PoseRecord {
             time,
             pose,
             alive: true,
             teleported: true,
-        });
+        };
+        // Several teleports in one tick keep one record (see `amend_latest`).
+        let history = &mut self.history[id.0 as usize];
+        if history
+            .latest()
+            .is_some_and(|l| l.teleported && l.time == time)
+        {
+            history.amend_latest(record);
+        } else {
+            history.push(record);
+        }
         Ok(())
     }
 }

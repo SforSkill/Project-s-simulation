@@ -253,6 +253,16 @@ impl PoseHistory {
         self.records.push_back(r);
     }
 
+    /// Replaces the newest record (or adds one when empty): several
+    /// teleports in the same tick keep a single record, so a burst cannot
+    /// evict the rewind window.
+    pub fn amend_latest(&mut self, r: PoseRecord) {
+        match self.records.back_mut() {
+            Some(b) => *b = r,
+            None => self.push(r),
+        }
+    }
+
     pub fn clear(&mut self) {
         self.records.clear();
     }
@@ -443,6 +453,26 @@ mod tests {
             });
         }
         assert_eq!(h.len(), 8);
+    }
+
+    #[test]
+    fn amend_latest_keeps_one_record() {
+        let mut h = PoseHistory::new(4);
+        let at = |x: f32| PoseRecord {
+            time: 7.0,
+            pose: Pose {
+                origin: Vec3::X * x,
+                ..Default::default()
+            },
+            alive: true,
+            teleported: true,
+        };
+        h.amend_latest(at(1.0));
+        for i in 0..20 {
+            h.amend_latest(at(i as f32));
+        }
+        assert_eq!(h.len(), 1);
+        assert_eq!(h.latest().unwrap().pose.origin, Vec3::X * 19.0);
     }
 
     #[test]
