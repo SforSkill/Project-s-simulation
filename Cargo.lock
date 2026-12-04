@@ -522,6 +522,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ps-lineup"
+version = "0.3.1"
+dependencies = [
+ "glam",
+ "ps-movement",
+ "ps-physics",
+ "ps-sim",
+ "ps-sim-core",
+ "ps-weapons",
+ "ron",
+ "serde",
+]
+
+[[package]]
+name = "ps-lineup-wasm"
+version = "0.3.1"
+dependencies = [
+ "glam",
+ "ps-lineup",
+ "ps-sim",
+ "ps-sim-core",
+ "ps-weapons",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ps-movement"
 version = "0.3.1"
 dependencies = [

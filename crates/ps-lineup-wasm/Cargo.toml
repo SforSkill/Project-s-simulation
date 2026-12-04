@@ -1,0 +1,26 @@
+[package]
+name = "ps-lineup-wasm"
+description = "Project S: the lineup engine for the browser (WebAssembly, JSON in and out, no JS glue crate)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam.workspace = true
+ps-lineup = { path = "../ps-lineup" }
+ps-sim.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ps-sim-core.workspace = true
+ps-weapons.workspace = true
+
+[lints]
+workspace = true

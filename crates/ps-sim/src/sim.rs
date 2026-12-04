@@ -147,6 +147,7 @@ pub struct Dropped {
     pub dropper: PlayerId,
 }
 
+#[derive(Clone)]
 pub struct Sim {
     pub data: Arc<GameData>,
     pub level: Arc<Level>,

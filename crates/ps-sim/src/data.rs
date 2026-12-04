@@ -21,41 +21,74 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Texts of the data files, for a host without a file system (browser, WASM):
+/// the same content as `configs/*.toml` and `maps/*.ron`.
+#[derive(Debug, Clone, Copy)]
+pub struct DataSources<'a> {
+    pub weapons: &'a str,
+    pub materials: &'a str,
+    pub movement: &'a str,
+    pub rules: &'a str,
+    /// `(label for errors, RON text)` for every map.
+    pub maps: &'a [(&'a str, &'a str)],
+}
+
 impl GameData {
     /// Loads and validates everything under `dir` (which contains `configs/` and `maps/`).
     pub fn load(dir: &Path) -> Result<GameData, String> {
         let cfg = dir.join("configs");
-        let catalog = Catalog::from_toml(&read(&cfg.join("weapons.toml"))?)
-            .map_err(|e| format!("weapons.toml: {e}"))?;
-        let materials: MaterialTable = toml::from_str(&read(&cfg.join("materials.toml"))?)
-            .map_err(|e| format!("materials.toml: {e}"))?;
-        materials.validate()?;
-        if materials.materials.first().map(|m| m.name.as_str()) != Some("clip") {
-            return Err("materials.toml: the first material must be \"clip\"".into());
-        }
-        let movement: MovementConfig = toml::from_str(&read(&cfg.join("movement.toml"))?)
-            .map_err(|e| format!("movement.toml: {e}"))?;
-        movement.validate()?;
-        let rules = RulesFile::from_toml(&read(&cfg.join("rules.toml"))?)
-            .map_err(|e| format!("rules.toml: {e}"))?;
-        let mut maps = BTreeMap::new();
+        let weapons = read(&cfg.join("weapons.toml"))?;
+        let materials = read(&cfg.join("materials.toml"))?;
+        let movement = read(&cfg.join("movement.toml"))?;
+        let rules = read(&cfg.join("rules.toml"))?;
         let mdir = dir.join("maps");
         let mut entries: Vec<_> = std::fs::read_dir(&mdir)
             .map_err(|e| format!("{}: {e}", mdir.display()))?
             .filter_map(|e| e.ok())
             .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("ron"))
             .collect();
         entries.sort();
-        for p in entries {
-            if p.extension().and_then(|e| e.to_str()) != Some("ron") {
-                continue;
-            }
-            let map: MapDef =
-                ron::from_str(&read(&p)?).map_err(|e| format!("{}: {e}", p.display()))?;
+        let mut texts = Vec::with_capacity(entries.len());
+        for p in &entries {
+            texts.push((p.display().to_string(), read(p)?));
+        }
+        if texts.is_empty() {
+            return Err(format!("no map found in {}", mdir.display()));
+        }
+        let maps: Vec<(&str, &str)> = texts
+            .iter()
+            .map(|(l, t)| (l.as_str(), t.as_str()))
+            .collect();
+        Self::from_sources(&DataSources {
+            weapons: &weapons,
+            materials: &materials,
+            movement: &movement,
+            rules: &rules,
+            maps: &maps,
+        })
+    }
+
+    /// Parses and validates the data files' texts (same checks as [`Self::load`]).
+    pub fn from_sources(src: &DataSources) -> Result<GameData, String> {
+        let catalog = Catalog::from_toml(src.weapons).map_err(|e| format!("weapons.toml: {e}"))?;
+        let materials: MaterialTable =
+            toml::from_str(src.materials).map_err(|e| format!("materials.toml: {e}"))?;
+        materials.validate()?;
+        if materials.materials.first().map(|m| m.name.as_str()) != Some("clip") {
+            return Err("materials.toml: the first material must be \"clip\"".into());
+        }
+        let movement: MovementConfig =
+            toml::from_str(src.movement).map_err(|e| format!("movement.toml: {e}"))?;
+        movement.validate()?;
+        let rules = RulesFile::from_toml(src.rules).map_err(|e| format!("rules.toml: {e}"))?;
+        let mut maps = BTreeMap::new();
+        for (label, text) in src.maps {
+            let map: MapDef = ron::from_str(text).map_err(|e| format!("{label}: {e}"))?;
             maps.insert(map.name.clone(), map);
         }
         if maps.is_empty() {
-            return Err(format!("no map found in {}", mdir.display()));
+            return Err("no map given".into());
         }
         Ok(GameData {
             catalog,
