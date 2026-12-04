@@ -2,6 +2,13 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.4.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.3.1...v0.4.0) (2026-12-04)
+
+
+### Features
+
+* moteur de lineups, version WebAssembly, commandes d'entraînement et branchement de replays ([#11](https://github.com/SforSkill/Project-s-simulation/issues/11)) ([444ec40](https://github.com/SforSkill/Project-s-simulation/commit/444ec408d7496d9066da3ab1d33dd554f2c73984))
+
 ## [0.3.1](https://github.com/SforSkill/Project-s-simulation/compare/v0.3.0...v0.3.1) (2026-12-04)
 
 
