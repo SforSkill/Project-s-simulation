@@ -16,8 +16,9 @@ pub mod level;
 pub mod player;
 pub mod sim;
 pub mod smoke;
+pub mod training;
 
-pub use data::GameData;
+pub use data::{DataSources, GameData};
 pub use events::GameEvent;
 pub use level::{Level, NavGraph};
 pub use player::{Controller, Inventory, Player, Stats};

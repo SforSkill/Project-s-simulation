@@ -1,0 +1,24 @@
+[package]
+name = "ps-lineup"
+description = "Project S: smart lineup engine (grenade trajectory search, landmarks, robustness) on the native simulation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+ps-sim-core.workspace = true
+ps-physics.workspace = true
+ps-movement.workspace = true
+ps-weapons.workspace = true
+ps-sim.workspace = true
+glam.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+ron.workspace = true
+
+[lints]
+workspace = true

@@ -26,3 +26,11 @@ internal = ["ps-sim-core", "ps-physics", "ps-movement", "ps-weapons", "ps-hitreg
 # Only ps-sim-net may touch the wire codec and the replay container.
 [rules."ps-sim-net"]
 internal = ["ps-sim", "ps-sim-core", "ps-movement", "ps-weapons", "ps-rules", "ps-transport", "ps-replay"]
+
+# Lineup engine: built on the simulation only (no wire codec, no replay container).
+[rules."ps-lineup"]
+internal = ["ps-sim", "ps-sim-core", "ps-physics", "ps-movement", "ps-weapons"]
+
+# Browser build of the lineup engine: the engine and the data loader only.
+[rules."ps-lineup-wasm"]
+internal = ["ps-lineup", "ps-sim", "ps-sim-core", "ps-weapons"]

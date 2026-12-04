@@ -9,6 +9,7 @@ use ps_sim::data::GameData;
 use ps_sim::level::Level;
 use ps_sim::player::Controller;
 use ps_sim::sim::{Sim, SimConfig};
+use ps_sim::training::Teleport;
 use ps_sim_core::cmd::UserCmd;
 use ps_sim_core::{MAX_PLAYERS, PlayerId, Team};
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,13 @@ pub enum SimInput {
         item: String,
     },
     ForceStart,
+    /// Training command (`setpos` / `setang` / `setstance`): refused by the
+    /// simulation outside the training mode. Added last: older variants keep
+    /// their wire tag.
+    Teleport {
+        slot: u8,
+        to: Teleport,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +93,9 @@ pub fn apply(sim: &mut Sim, input: &SimInput) -> Result<Option<PlayerId>, String
         SimInput::ForceStart => {
             sim.force_start();
             Ok(None)
+        }
+        SimInput::Teleport { slot, to } => {
+            sim.training_teleport(PlayerId(*slot), *to).map(|_| None)
         }
     }
 }

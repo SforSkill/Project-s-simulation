@@ -10,8 +10,10 @@ Simulation partagée de [Project S](https://github.com/SforSkill/Project-s-docs)
 | `ps-weapons` | Armes, recul, dispersion, dégâts, pénétration |
 | `ps-hitreg` | Hitboxes et compensation de latence |
 | `ps-rules` | Formats, phases, économie, bombe |
-| `ps-sim` | `Sim::step`, grenades, fumées, bots |
-| `ps-sim-net` | Messages de jeu, prédiction, replays |
+| `ps-sim` | `Sim::step`, grenades, fumées, bots, commandes d'entraînement |
+| `ps-sim-net` | Messages de jeu, prédiction, replays, replays contrefactuels ([doc](docs/replay-branching.md)) |
+| `ps-lineup` | Recherche de lineups sur la physique native, repères, robustesse ([doc](docs/lineup-engine.md)) |
+| `ps-lineup-wasm` | Le moteur de lineups dans le navigateur, résultats identiques au natif ([doc](docs/lineup-engine.md#moteur-dans-le-navigateur-ps-lineup-wasm)) |
 
 ```sh
 git clone https://github.com/SforSkill/Project-s-content ../Project-s-content   # données des tests
