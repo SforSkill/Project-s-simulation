@@ -2,6 +2,22 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.5.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.4.0...v0.5.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **proto:** GAME_PROTOCOL passe à 2 ; client et serveur doivent monter ensemble.
+
+### Features
+
+* **proto:** commandes d'entraînement sur le réseau (GAME_PROTOCOL 2) ([#13](https://github.com/SforSkill/Project-s-simulation/issues/13)) ([a08428a](https://github.com/SforSkill/Project-s-simulation/commit/a08428a0707b7a303b8caa42c7b21c6ef5e83fa2))
+
+
+### Bug Fixes
+
+* **lineup:** la robustesse ne retire plus les essais ratés du dénominateur ([#15](https://github.com/SforSkill/Project-s-simulation/issues/15)) ([152fa0e](https://github.com/SforSkill/Project-s-simulation/commit/152fa0ec2e7fae61efdb56d26338b59491e3ca12))
+
 ## [0.4.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.3.1...v0.4.0) (2026-12-04)
 
 
