@@ -131,6 +131,17 @@ impl Teleport {
 }
 
 impl Sim {
+    /// The current placement of a living player (`getpos`, and the state the
+    /// server sends back to the client after a training command).
+    pub fn training_placement(&self, id: PlayerId) -> Option<Teleport> {
+        let p = self.player(id).filter(|p| p.alive)?;
+        Some(Teleport {
+            feet: p.mv.origin,
+            view: p.view,
+            crouched: p.mv.ducked,
+        })
+    }
+
     /// Places a human player (training mode only). The view is normalized
     /// (pitch clamped to ±89°, yaw wrapped); the velocity is zeroed.
     pub fn training_teleport(&mut self, id: PlayerId, t: Teleport) -> Result<(), String> {

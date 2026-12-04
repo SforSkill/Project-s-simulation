@@ -118,3 +118,22 @@ fn replay_reproduces_teleports() {
     let summary = play(d, &rec.into_inner()[..], |_| {}).unwrap();
     assert_eq!(summary.final_hash, expected);
 }
+
+#[test]
+fn placement_reads_back_the_teleport() {
+    let d = data();
+    let (mut s, _) = sim(&d, "training");
+    join(&mut s);
+    let mut cmds: Vec<Option<UserCmd>> = (0..64).map(|_| None).collect();
+    for _ in 0..64 {
+        s.step(&mut cmds);
+    }
+    let to = Teleport {
+        feet: spot(&s),
+        view: ViewAngles::new(10.0, 20.0),
+        crouched: true,
+    };
+    apply(&mut s, &SimInput::Teleport { slot: 0, to }).unwrap();
+    assert_eq!(s.training_placement(PlayerId(0)), Some(to));
+    assert_eq!(s.training_placement(PlayerId(9)), None);
+}

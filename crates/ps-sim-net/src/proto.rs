@@ -8,6 +8,7 @@ use ps_movement::MoveState;
 use ps_rules::{Phase, RulesConfig};
 use ps_sim::events::GameEvent;
 use ps_sim::sim::SimConfig;
+use ps_sim::training::Teleport;
 use ps_sim_core::cmd::UserCmd;
 use ps_sim_core::{PlayerId, Team};
 use ps_transport::NetError;
@@ -16,8 +17,12 @@ use ps_weapons::{GrenadeKind, GunState, HandState, HitGroup, Slot, WeaponId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Game protocol version (on top of the transport version).
-pub const GAME_PROTOCOL: u32 = 1;
+/// Game protocol version (on top of the transport version). 2: training
+/// commands (`ClientMsg::Training`, `ServerMsg::Placement`).
+pub const GAME_PROTOCOL: u32 = 2;
+/// Longest training command line accepted, in bytes. Longer lines are refused
+/// before parsing.
+pub const TRAINING_LINE_MAX: usize = 256;
 /// Commands repeated in every input packet (loss resilience).
 pub const CMD_REDUNDANCY: usize = 4;
 
@@ -45,6 +50,11 @@ pub enum ClientMsg {
     /// Host commands (local listen server only): `bots 4`, `restart`, `start`...
     Host(String),
     Leave,
+    /// Training console line (`setpos`, `setang`, `setstance`, `getpos`),
+    /// at most [`TRAINING_LINE_MAX`] bytes. The server applies it to the
+    /// sender's own player only, in a training session only. Added last:
+    /// older variants keep their wire tag.
+    Training(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,6 +141,10 @@ pub enum ServerMsg {
     Shot(Box<ShotNet>),
     Notice(String),
     Kicked(String),
+    /// The player's placement after an accepted training command: the client
+    /// resets its prediction and its view to it (pending commands would
+    /// otherwise overwrite the new aim). Added last.
+    Placement(Teleport),
 }
 
 pub fn encode<T: Serialize>(m: &T) -> Vec<u8> {
@@ -524,6 +538,23 @@ pub fn player_id(e: &EntityQ) -> PlayerId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Protocol 2 only appends variants: the wire tags of protocol 1 are kept.
+    #[test]
+    fn training_messages_are_appended() {
+        assert_eq!(encode(&ClientMsg::Leave), [6]);
+        assert_eq!(encode(&ServerMsg::Kicked(String::new())), [8, 0]);
+        let line = ClientMsg::Training("setpos 1 2 3".into());
+        assert_eq!(encode(&line)[0], 7);
+        assert_eq!(decode::<ClientMsg>(&encode(&line)).unwrap(), line);
+        let to = ServerMsg::Placement(Teleport {
+            feet: Vec3::new(1.0, 2.0, -3.5),
+            view: ps_sim_core::ViewAngles::new(10.0, -20.0),
+            crouched: true,
+        });
+        assert_eq!(encode(&to)[0], 9);
+        assert_eq!(decode::<ServerMsg>(&encode(&to)).unwrap(), to);
+    }
 
     fn snap(tick: u32, n: u8) -> Snapshot {
         Snapshot {
