@@ -66,6 +66,12 @@ impl LineupWorld {
         down.hit() && !down.start_solid && down.normal.y > 0.7
     }
 
+    /// The hull at `feet` overlaps solid geometry: no player can be there.
+    pub fn in_solid(&self, feet: Vec3, stance: Stance) -> bool {
+        let (mins, maxs) = self.hull(stance);
+        self.level.world.box_in_solid(feet, mins, maxs)
+    }
+
     /// Drops `p` onto the floor below it (within `max_drop`), if any.
     pub fn snap_to_floor(&self, p: Vec3, stance: Stance, max_drop: f32) -> Option<Vec3> {
         let (mins, maxs) = self.hull(stance);
