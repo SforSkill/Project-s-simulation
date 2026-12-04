@@ -1,6 +1,7 @@
 //! Recoil (deterministic) and movement spread (random, velocity dependent).
 
 use crate::defs::WeaponDef;
+use ps_sim_core::DetMath;
 use ps_sim_core::DetRng;
 
 /// Recoil offset `(pitch up, yaw left)` in degrees at a fractional shot index.
@@ -54,5 +55,5 @@ pub fn spread_offset(spread_deg: f32, rng: &mut DetRng) -> (f32, f32) {
     }
     let r = spread_deg * rng.next_f32().sqrt();
     let theta = rng.next_f32() * std::f32::consts::TAU;
-    (r * theta.sin(), r * theta.cos())
+    (r * theta.det_sin(), r * theta.det_cos())
 }

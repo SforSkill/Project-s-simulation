@@ -8,6 +8,7 @@ use super::tuning::Skill;
 use crate::player::Player;
 use crate::sim::Sim;
 use glam::Vec3;
+use ps_sim_core::DetMath;
 use ps_sim_core::{DetRng, PlayerId, Team};
 
 /// Kind of an audible event recorded for the bots.
@@ -237,7 +238,7 @@ impl Memory {
 fn disc(rng: &mut DetRng, r: f32) -> Vec3 {
     let a = rng.range_f32(0.0, std::f32::consts::TAU);
     let d = r * rng.next_f32().sqrt();
-    Vec3::new(a.cos() * d, 0.0, a.sin() * d)
+    Vec3::new(a.det_cos() * d, 0.0, a.det_sin() * d)
 }
 
 /// Field of view: full attention inside ~10°, peripheral to ~62°.
@@ -362,7 +363,7 @@ pub fn perceive(
 
     // --- forgetting
     let tau = 2.5 + 3.5 * skill.tact;
-    let keep = (-dt / tau).exp();
+    let keep = (-dt / tau).det_exp();
     for c in &mut mem.contacts {
         if c.visible {
             continue;

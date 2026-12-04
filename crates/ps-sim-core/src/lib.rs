@@ -18,6 +18,8 @@ pub mod math;
 pub mod rng;
 pub mod sensitivity;
 
+/// Platform-independent `sin`, `cos`, `exp`, `powf`…: required for determinism.
+pub use ps_types::DetMath;
 pub use ps_types::{cmd, ids, tick};
 
 pub use cmd::{ButtonEvent, Buttons, UserCmd};
