@@ -2,6 +2,16 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.3.1](https://github.com/SforSkill/Project-s-simulation/compare/v0.3.0...v0.3.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** protocol v0.1.1 au lieu d'une révision épinglée ([8c64f7a](https://github.com/SforSkill/Project-s-simulation/commit/8c64f7abbd86be5178413a00aa336f8e02b740d5))
+* **deps:** protocol v0.1.1 au lieu d'une révision épinglée ([8475c6a](https://github.com/SforSkill/Project-s-simulation/commit/8475c6a57ebf3465cf371c4c281b40257255d6d0))
+* **sim:** calculs trigonométriques déterministes entre plateformes ([f713739](https://github.com/SforSkill/Project-s-simulation/commit/f7137392d204d244218455649b2f7db78ed2795b))
+* **sim:** calculs trigonométriques déterministes entre plateformes ([dacbb94](https://github.com/SforSkill/Project-s-simulation/commit/dacbb9479d376d8228bf2b96859a7fd098eb225a))
+
 ## [0.3.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.2.0...v0.3.0) (2026-12-01)
 
 
