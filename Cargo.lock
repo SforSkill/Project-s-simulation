@@ -545,8 +545,8 @@ dependencies = [
 
 [[package]]
 name = "ps-replay"
-version = "0.1.0"
-source = "git+https://github.com/SforSkill/Project-s-protocol?rev=7c7a873372f7e9e48f81d3eadbbd180ad6bc1cfb#7c7a873372f7e9e48f81d3eadbbd180ad6bc1cfb"
+version = "0.1.1"
+source = "git+https://github.com/SforSkill/Project-s-protocol?tag=v0.1.1#a0d708bb79a6f7a272ceb2b0cb7aec61e53a3c8e"
 dependencies = [
  "thiserror",
 ]
@@ -620,8 +620,8 @@ dependencies = [
 
 [[package]]
 name = "ps-types"
-version = "0.1.0"
-source = "git+https://github.com/SforSkill/Project-s-protocol?rev=7c7a873372f7e9e48f81d3eadbbd180ad6bc1cfb#7c7a873372f7e9e48f81d3eadbbd180ad6bc1cfb"
+version = "0.1.1"
+source = "git+https://github.com/SforSkill/Project-s-protocol?tag=v0.1.1#a0d708bb79a6f7a272ceb2b0cb7aec61e53a3c8e"
 dependencies = [
  "glam",
  "libm",
