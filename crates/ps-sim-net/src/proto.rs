@@ -23,6 +23,8 @@ pub const GAME_PROTOCOL: u32 = 2;
 /// Longest training command line accepted, in bytes. Longer lines are refused
 /// before parsing.
 pub const TRAINING_LINE_MAX: usize = 256;
+/// Largest ticket accepted by [`ClientMsg::Authenticate`], in bytes.
+pub const TICKET_MAX: usize = 2048;
 /// Commands repeated in every input packet (loss resilience).
 pub const CMD_REDUNDANCY: usize = 4;
 
@@ -55,6 +57,13 @@ pub enum ClientMsg {
     /// sender's own player only, in a training session only. Added last:
     /// older variants keep their wire tag.
     Training(String),
+    /// Signed connection ticket (`ps_core_protocol::ticket::SignedTicket`,
+    /// JSON), at most [`TICKET_MAX`] bytes, sent once after `Welcome`. An
+    /// official server checks it against the Core public keys and records
+    /// the verified account of the player beside the replay; without a valid
+    /// ticket the player stays unverified. Added last: older servers count it
+    /// as a bad message and ignore it, so no protocol bump is needed.
+    Authenticate(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -554,6 +563,16 @@ mod tests {
         });
         assert_eq!(encode(&to)[0], 9);
         assert_eq!(decode::<ServerMsg>(&encode(&to)).unwrap(), to);
+    }
+
+    /// The ticket message is appended after `Training`: every older tag is kept.
+    #[test]
+    fn authenticate_is_appended() {
+        assert_eq!(encode(&ClientMsg::Leave), [6]);
+        assert_eq!(encode(&ClientMsg::Training(String::new()))[0], 7);
+        let t = ClientMsg::Authenticate("{\"claims\":{}}".into());
+        assert_eq!(encode(&t)[0], 8);
+        assert_eq!(decode::<ClientMsg>(&encode(&t)).unwrap(), t);
     }
 
     fn snap(tick: u32, n: u8) -> Snapshot {
