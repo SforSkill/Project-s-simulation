@@ -363,10 +363,18 @@ fn elapsed_ms(started: Option<Instant>) -> u64 {
     started.map_or(0, |t| t.elapsed().as_millis() as u64)
 }
 
+/// Simulations kept for the Monte Carlo of the finalists: the exploration
+/// stops before it eats them (at most half the budget).
+fn robustness_reserve(req: &SearchRequest) -> u64 {
+    let want = (req.max_solutions as u64 * 2) * (req.robustness_trials as u64 + 1);
+    want.min(req.budget / 2)
+}
+
 impl Ctx<'_> {
     fn stop(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
-            || self.evaluated.load(Ordering::Relaxed) >= self.req.budget
+            || self.evaluated.load(Ordering::Relaxed)
+                >= self.req.budget.saturating_sub(robustness_reserve(self.req))
     }
 
     fn spec(&self, s: &Start, view: ViewAngles) -> ThrowSpec {
@@ -499,15 +507,11 @@ fn fill_zone(
     while added < want && i < 4096 {
         let (u, v) = (halton(i, 2), halton(i, 3));
         i += 1;
-        let top = Vec3::new(
-            lo.x + (hi.x - lo.x) * u,
-            hi.y + 1.0,
-            lo.z + (hi.z - lo.z) * v,
-        );
-        if let Some(p) = world.snap_to_floor(top, stance, hi.y - lo.y + 64.0)
-            && p.y >= lo.y - 1.0
-            && world.can_stand(p, stance)
-            && world.reachable(p)
+        let (x, z) = (lo.x + (hi.x - lo.x) * u, lo.z + (hi.z - lo.z) * v);
+        if let Some(p) = world
+            .floors(x, z, lo.y, hi.y, stance)
+            .into_iter()
+            .find(|&p| world.can_stand(p, stance) && world.reachable(p))
         {
             out.push(PositionAnchor::free(p, stance));
             added += 1;
@@ -955,7 +959,9 @@ pub fn search_with_cache(
         solutions,
         evaluated: ctx.evaluated.load(Ordering::Relaxed),
         starts: starts.len(),
-        budget_exhausted: ctx.evaluated.load(Ordering::Relaxed) >= req.budget,
+        // The exploration stopped on its cap (budget minus the robustness reserve).
+        budget_exhausted: ctx.evaluated.load(Ordering::Relaxed)
+            >= req.budget.saturating_sub(robustness_reserve(req)),
         cancelled: cancel.load(Ordering::Relaxed),
         elapsed_ms: elapsed_ms(ctx.started),
         cache_hits: cache.hits() - ctx.hits0,

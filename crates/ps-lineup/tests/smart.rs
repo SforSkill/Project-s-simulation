@@ -205,7 +205,7 @@ fn calibration_fits_root_mean_square_errors() {
     // By hand: horizontal distances 5, 0, 5, 0 → per-axis σ = √(50 / 8) = 2.5.
     assert!((c.model.pos_sigma - 2.5).abs() < 1e-5);
     // Yaw: √((1 + 1) / 4) = 0.7071; pitch: √(0.5 / 4) = 0.3536.
-    assert!((c.model.angle_sigma_deg - 0.707_106_8).abs() < 1e-5);
+    assert!((c.model.angle_sigma_deg - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
     assert!((c.model.pitch_sigma() - 0.353_553_4).abs() < 1e-5);
     // Timing over the two timed attempts: √((100 + 900) / 2) = 22.36 ms.
     assert!((c.model.timing_sigma_ms - 22.360_68).abs() < 1e-3);
@@ -611,5 +611,26 @@ fn instructions_describe_only_real_landmarks() {
         }
         let en = s.instructions.en().join(" ");
         assert!(!en.is_empty());
+    }
+}
+
+/// Regression (audit of 2026-12-04, « ps_citadel : 0 solution ancrée »): the
+/// shipped maps have a roof clip at the top of their bounds; a search over
+/// the whole map started inside it and found no floor, hence no anchor.
+#[test]
+fn whole_map_anchors_on_the_real_maps() {
+    let d = common::data();
+    for map in ["ps_citadel", "de_foundry"] {
+        let def = d.maps[map].clone();
+        let lvl = common::level(def, &d);
+        let w = ps_lineup::LineupWorld::new(lvl, &d, &ps_sim::SimConfig::default());
+        let b = w.level.def.bounds();
+        let a = position_anchors(&w, b.min, b.max, Stance::Standing, 48.0, 4000);
+        assert!(a.len() > 20, "{map}: {} anchors", a.len());
+        assert!(a.iter().any(|x| x.kind == PositionAnchorKind::Corner));
+        assert!(
+            a.iter()
+                .all(|x| w.reachable(x.feet) && w.can_stand(x.feet, Stance::Standing))
+        );
     }
 }

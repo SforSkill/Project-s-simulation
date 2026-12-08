@@ -292,7 +292,6 @@ pub fn position_anchors(
         .ceil()
         .max(1.0) as usize;
     let reach = spacing * 2.0 + world.movement.hull_half_width;
-    let drop = (hi.y - lo.y).max(0.0) + 64.0;
     let mut out: Vec<PositionAnchor> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut add = |a: PositionAnchor, out: &mut Vec<PositionAnchor>| {
@@ -308,49 +307,42 @@ pub fn position_anchors(
     };
     for ix in (0..nx).step_by(stride) {
         for iz in (0..nz).step_by(stride) {
-            let top = Vec3::new(
-                lo.x + (ix as f32 + 0.5) * (hi.x - lo.x) / nx as f32,
-                hi.y + 1.0,
-                lo.z + (iz as f32 + 0.5) * (hi.z - lo.z) / nz as f32,
-            );
-            let Some(p) = world.snap_to_floor(top, stance, drop) else {
-                continue;
-            };
-            if p.y < lo.y - 1.0 {
-                continue;
-            }
-            for (i, &a) in AXES.iter().enumerate() {
-                let Some((wa, brush)) = push_to_wall(world, p, a, reach, stance) else {
-                    continue;
-                };
-                // Corners: from the first wall, push along each perpendicular axis.
-                for &b in AXES.iter().skip(if i < 2 { 2 } else { 0 }).take(2) {
-                    if let Some((wb, brush_b)) = push_to_wall(world, wa, b, reach, stance)
-                        && touching(world, wb, a, stance)
-                        && touching(world, wb, b, stance)
-                        && world.can_stand(wb, stance)
-                        && in_box(wb, lo, hi)
-                    {
-                        // A wall facing the second one, the recess being at
-                        // most four players wide, closes a recess around
-                        // the spot: the side walls guide the player in.
-                        let recess = push_to_wall(
-                            world,
-                            wb,
-                            -b,
-                            world.movement.hull_half_width * 6.0 + 0.5,
-                            stance,
-                        )
-                        .is_some();
-                        add(
-                            corner(world, wb, stance, (a, brush), (b, brush_b), recess),
-                            &mut out,
-                        );
+            let x = lo.x + (ix as f32 + 0.5) * (hi.x - lo.x) / nx as f32;
+            let z = lo.z + (iz as f32 + 0.5) * (hi.z - lo.z) / nz as f32;
+            for p in world.floors(x, z, lo.y, hi.y, stance) {
+                for (i, &a) in AXES.iter().enumerate() {
+                    let Some((wa, brush)) = push_to_wall(world, p, a, reach, stance) else {
+                        continue;
+                    };
+                    // Corners: from the first wall, push along each perpendicular axis.
+                    for &b in AXES.iter().skip(if i < 2 { 2 } else { 0 }).take(2) {
+                        if let Some((wb, brush_b)) = push_to_wall(world, wa, b, reach, stance)
+                            && touching(world, wb, a, stance)
+                            && touching(world, wb, b, stance)
+                            && world.can_stand(wb, stance)
+                            && in_box(wb, lo, hi)
+                        {
+                            // A wall facing the second one, the recess being at
+                            // most four players wide, closes a recess around
+                            // the spot: the side walls guide the player in.
+                            let recess = push_to_wall(
+                                world,
+                                wb,
+                                -b,
+                                world.movement.hull_half_width * 6.0 + 0.5,
+                                stance,
+                            )
+                            .is_some();
+                            add(
+                                corner(world, wb, stance, (a, brush), (b, brush_b), recess),
+                                &mut out,
+                            );
+                        }
                     }
-                }
-                // Wall ends: slide along the wall to where the touched brush ends.
-                if let Some(we) = wall_end(world, wa, a, brush, stance, lo, hi) {
-                    add(we, &mut out);
+                    // Wall ends: slide along the wall to where the touched brush ends.
+                    if let Some(we) = wall_end(world, wa, a, brush, stance, lo, hi) {
+                        add(we, &mut out);
+                    }
                 }
             }
         }

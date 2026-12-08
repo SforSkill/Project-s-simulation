@@ -26,6 +26,7 @@ pub mod score;
 pub mod search;
 pub mod target;
 pub mod throw;
+pub mod video;
 pub mod vision;
 pub mod world;
 

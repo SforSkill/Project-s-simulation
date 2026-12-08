@@ -179,6 +179,34 @@ impl LineupWorld {
         (tr.hit() && !tr.start_solid && tr.normal.y > 0.7).then_some(tr.end)
     }
 
+    /// Every floor a player can stand on in the column (`x`, `z`) between
+    /// heights `lo_y` and `hi_y`, highest first. Steps down through solids
+    /// (a roof clip, a ceiling, the floor slab itself) instead of giving up
+    /// at the first one, so whole-map boxes and multi-level maps work.
+    pub fn floors(&self, x: f32, z: f32, lo_y: f32, hi_y: f32, stance: Stance) -> Vec<Vec3> {
+        let (mins, maxs) = self.hull(stance);
+        let world = &self.level.world;
+        let mut out = Vec::new();
+        let mut y = hi_y + 1.0;
+        let step = 32.0;
+        while y >= lo_y - 1.0 && out.len() < 16 {
+            let p = Vec3::new(x, y, z);
+            if world.box_in_solid(p + Vec3::Y, mins, maxs) {
+                y -= step;
+                continue;
+            }
+            match self.snap_to_floor(p, stance, y - lo_y + 2.0) {
+                Some(f) if f.y >= lo_y - 1.0 => {
+                    out.push(f);
+                    // Continue under this floor.
+                    y = f.y - step;
+                }
+                _ => break,
+            }
+        }
+        out
+    }
+
     /// The position is reachable on foot: close to a node of the navigation
     /// graph, which is flood filled from the spawns.
     pub fn reachable(&self, feet: Vec3) -> bool {

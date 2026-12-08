@@ -524,13 +524,22 @@ pub fn replacement_request(rec: &LineupRecord, budget: u64) -> Vec<SearchRequest
 pub fn pregeneration_targets(world: &LineupWorld) -> Vec<(String, Target)> {
     let def = &world.level.def;
     let mut out = Vec::new();
+    // A site is far larger than one smoke (≈ 670 × 580 units against a
+    // smoke radius of ~150): the target is a landing in its middle.
     for site in &def.bomb_sites {
+        let c = (site.min + site.max) * 0.5;
+        let Some(p) = world.snap_to_floor(
+            Vec3::new(c.x, site.max.y, c.z),
+            Stance::Standing,
+            site.max.y - site.min.y + 64.0,
+        ) else {
+            continue;
+        };
         out.push((
             format!("site {}", site.name),
-            Target::Area {
-                min: site.min,
-                max: site.max,
-                min_coverage: 0.35,
+            Target::Point {
+                pos: p,
+                radius: 128.0,
             },
         ));
     }
