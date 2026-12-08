@@ -236,16 +236,21 @@ pub fn native_throw(
     let mut path = Vec::new();
     let mut end = None;
     for _ in 0..4000 {
+        // The detonation event of a step comes with the grenade's removal:
+        // read it before looking at the grenades.
+        if let Some(pos) = sim.events[ev0.min(sim.events.len())..]
+            .iter()
+            .find_map(|e| match e {
+                GameEvent::GrenadeDetonated { pos, .. } => Some(*pos),
+                _ => None,
+            })
+        {
+            end = Some(pos);
+            break;
+        }
         if let Some(g) = sim.grenades.first() {
             path.push(g.pos);
         } else if !path.is_empty() {
-            break;
-        }
-        if let Some(pos) = sim.events[ev0..].iter().find_map(|e| match e {
-            GameEvent::GrenadeDetonated { pos, .. } => Some(*pos),
-            _ => None,
-        }) {
-            end = Some(pos);
             break;
         }
         hold(&mut sim, keep, 0);

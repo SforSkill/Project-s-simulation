@@ -188,4 +188,7 @@ fn search_then_video_plan_and_check() {
     assert!(p["frames"].as_array().unwrap().len() > 30);
     let c = run(bin("video-check").args(["--record"]).arg(&rec));
     assert_eq!(c["ok"], true, "{c}");
+    // The native game's own detonation is reported, and it is the record's.
+    assert_eq!(c["native_end"], c["lineup_end"], "{c}");
+    assert!(c["native_end"].is_array(), "{c}");
 }
