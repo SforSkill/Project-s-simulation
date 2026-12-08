@@ -54,6 +54,7 @@ fn main() {
         view: ViewAngles::new(35.0, 12.5),
         stance: Stance::Standing,
         mode: ThrowMode::Full,
+        motion: Default::default(),
     };
     let target = Target::Area {
         min: site_c - Vec3::new(128.0, 0.0, 128.0),

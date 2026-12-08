@@ -185,6 +185,7 @@ mod tests {
             view: ViewAngles::new(18.4, 92.1),
             stance: Stance::Crouched,
             mode: crate::throw::ThrowMode::Full,
+            motion: Default::default(),
         };
         assert_eq!(
             console_commands(&spec),

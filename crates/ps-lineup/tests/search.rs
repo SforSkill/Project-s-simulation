@@ -294,6 +294,10 @@ fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
     let model = ErrorModel {
         pos_sigma: 40.0,
         angle_sigma_deg: 0.0,
+        pitch_sigma_deg: None,
+        timing_sigma_ms: 0.0,
+        stance_slip: 0.0,
+        mode_slip: 0.0,
     };
     let spec = |feet: Vec3| ThrowSpec {
         kind: GrenadeKind::Smoke,
@@ -301,6 +305,7 @@ fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
         view: ViewAngles::new(-30.0, 0.0),
         stance: Stance::Standing,
         mode: ThrowMode::Full,
+        motion: Default::default(),
     };
     // Lands anywhere: only the placement can fail.
     let anywhere = Target::Point {

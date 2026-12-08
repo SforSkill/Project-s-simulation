@@ -1,6 +1,6 @@
 //! The map and rules a lineup is computed against.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glam::Vec3;
 use ps_movement::MovementConfig;
@@ -9,6 +9,7 @@ use ps_physics::world::TraceMask;
 use ps_sim::grenades::GrenadeConfig;
 use ps_sim::{GameData, Level, SimConfig, SmokeConfig};
 use ps_sim_core::{Aabb, TickRate};
+use ps_weapons::GrenadeKind;
 
 use crate::throw::Stance;
 
@@ -23,6 +24,13 @@ pub struct LineupWorld {
     pub dt: f64,
     /// Grenades leaving this box are removed (as in `Sim::update_grenades`).
     pub bounds: Aabb,
+    /// Speed cap of the player holding each grenade (`WeaponDef::speed`), for
+    /// running and jump throws.
+    pub carry: Vec<(GrenadeKind, f32)>,
+    /// Surface materials (name and render colour of every brush material).
+    pub materials: ps_physics::material::MaterialTable,
+    /// Landmark candidates of the map (brush corners, seams), computed once.
+    pub(crate) landmarks: Arc<OnceLock<Vec<crate::anchors::Candidate>>>,
 }
 
 impl LineupWorld {
@@ -39,7 +47,88 @@ impl LineupWorld {
                 .map(|r| r.dt_f64())
                 .unwrap_or(1.0 / 128.0),
             bounds,
+            carry: [
+                GrenadeKind::Flash,
+                GrenadeKind::Smoke,
+                GrenadeKind::Molotov,
+                GrenadeKind::He,
+            ]
+            .into_iter()
+            .filter_map(|k| {
+                let id = data.catalog.grenade(k)?;
+                Some((k, data.catalog.get(id).speed(0)))
+            })
+            .collect(),
+            materials: data.materials.clone(),
+            landmarks: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// Material name of brush `i` ("" if unknown).
+    pub fn material_name(&self, brush: u32) -> &str {
+        self.level
+            .world
+            .brushes
+            .get(brush as usize)
+            .map_or("", |b| self.materials.get(b.material).name.as_str())
+    }
+
+    /// Relative luminance (Rec. 709, linear) of brush `i`'s render colour.
+    pub fn luminance(&self, brush: u32) -> f32 {
+        self.level
+            .world
+            .brushes
+            .get(brush as usize)
+            .map_or(0.0, |b| {
+                let c = self.materials.get(b.material).color;
+                0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            })
+    }
+
+    /// Walking distance on the navigation graph from the nearest spawn (any
+    /// team), units; `None` when no path exists.
+    pub fn walk_from_spawn(&self, feet: Vec3) -> Option<f32> {
+        self.level
+            .def
+            .spawns
+            .iter()
+            .filter_map(|s| {
+                let path = self.level.nav.path(s.pos, feet)?;
+                Some(path.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>())
+            })
+            .min_by(f32::total_cmp)
+    }
+
+    /// Walking route from the nearest spawn to `feet` (for the videos).
+    pub fn route_from_spawn(&self, feet: Vec3) -> Option<Vec<Vec3>> {
+        self.level
+            .def
+            .spawns
+            .iter()
+            .filter_map(|s| self.level.nav.path(s.pos, feet))
+            .min_by(|a, b| {
+                let len = |p: &Vec<Vec3>| p.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+                len(a).total_cmp(&len(b))
+            })
+    }
+
+    /// Callout (map label) nearest to `p`, if any.
+    pub fn callout(&self, p: Vec3) -> Option<&str> {
+        self.level
+            .def
+            .labels
+            .iter()
+            .min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
+            .map(|l| l.text.as_str())
+    }
+
+    /// Speed cap with grenade `kind` in hand (250 if the catalogue lacks it,
+    /// the `Player::speed_cap` fallback).
+    pub fn carry_speed(&self, kind: GrenadeKind) -> f32 {
+        self.carry
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map_or(250.0, |(_, s)| *s)
     }
 
     /// Eye position for a player standing still on the ground at `feet`.

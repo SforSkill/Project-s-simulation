@@ -40,6 +40,7 @@ fn simulate_matches_the_native_engine() {
         view: ViewAngles::new(30.0, 45.0),
         stance: Stance::Standing,
         mode: ThrowMode::Lob,
+        motion: Default::default(),
     };
     let out = e
         .call(Op::Simulate, &serde_json::to_string(&spec).unwrap())
@@ -59,6 +60,7 @@ fn search_record_and_revalidate() {
         view: ViewAngles::new(25.0, 10.0),
         stance: Stance::Standing,
         mode: ThrowMode::Full,
+        motion: Default::default(),
     };
     let target = Target::Point {
         pos: simulate(e.world(), &known).end,
