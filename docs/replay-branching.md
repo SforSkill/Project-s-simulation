@@ -41,4 +41,4 @@ Sur un match compétitif de 30 s (un humain scripté et cinq bots) :
 ## Limites
 
 - Mémoire : une image est un `Sim` complet. Sur un long match, choisir `keyframe_every` en conséquence ; le plafond de 512 images protège l'hôte.
-- Pas encore exposé dans le site, l'outil d'analyse ou le client.
+- Reprise par un humain, checkpoints, branches enregistrées, variations et scénarios : voir [replay-retry.md](replay-retry.md).

@@ -8,13 +8,17 @@ publish.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+[features]
+default = ["net"]
+net = ["dep:ps-transport"]
+
 [dependencies]
 ps-sim.workspace = true
 ps-sim-core.workspace = true
 ps-movement.workspace = true
 ps-weapons.workspace = true
 ps-rules.workspace = true
-ps-transport.workspace = true
+ps-transport = { workspace = true, optional = true }
 ps-replay.workspace = true
 glam.workspace = true
 serde.workspace = true

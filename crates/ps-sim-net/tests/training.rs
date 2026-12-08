@@ -137,3 +137,63 @@ fn placement_reads_back_the_teleport() {
     assert_eq!(s.training_placement(PlayerId(0)), Some(to));
     assert_eq!(s.training_placement(PlayerId(9)), None);
 }
+
+#[test]
+fn loadout_is_training_only_and_replayed() {
+    use ps_sim::training::Loadout;
+    let d = data();
+    let names: Vec<String> = d
+        .catalog
+        .weapons
+        .iter()
+        .filter(|w| {
+            !matches!(
+                w.kind,
+                ps_weapons::WeaponKind::Knife | ps_weapons::WeaponKind::Bomb
+            )
+        })
+        .map(|w| w.id.clone())
+        .take(2)
+        .collect();
+    let l = Loadout {
+        health: 37,
+        armor: 50,
+        helmet: true,
+        weapons: names,
+    };
+    let (mut c, _) = sim(&d, "competitive");
+    join(&mut c);
+    let mut cmds: Vec<Option<UserCmd>> = (0..64).map(|_| None).collect();
+    for _ in 0..64 {
+        c.step(&mut cmds);
+    }
+    assert!(c.training_loadout(PlayerId(0), &l).is_err());
+    let (mut s, header) = sim(&d, "training");
+    let mut rec = Recorder::new(Vec::new(), &header).unwrap();
+    let j = join(&mut s);
+    rec.input(s.tick, j);
+    for _ in 0..64 {
+        rec.step(s.tick, &cmds).unwrap();
+        s.step(&mut cmds);
+    }
+    let i = SimInput::Loadout {
+        slot: 0,
+        loadout: l.clone(),
+    };
+    apply(&mut s, &i).unwrap();
+    rec.input(s.tick, i);
+    let p = s.player(PlayerId(0)).unwrap();
+    assert_eq!((p.health, p.armor, p.helmet), (37, 50, true));
+    assert!(p.inv.primary.is_some() || p.inv.secondary.is_some() || !p.inv.grenades.is_empty());
+    for _ in 0..32 {
+        rec.step(s.tick, &cmds).unwrap();
+        s.step(&mut cmds);
+    }
+    rec.finish(s.tick).unwrap();
+    let bytes = rec.into_inner();
+    let summary = play(d, &bytes[..], |_| {}).unwrap();
+    assert_eq!(summary.final_hash, state_hash(&s));
+    // Out-of-range values are refused.
+    let bad = Loadout { health: 0, ..l };
+    assert!(s.training_loadout(PlayerId(0), &bad).is_err());
+}

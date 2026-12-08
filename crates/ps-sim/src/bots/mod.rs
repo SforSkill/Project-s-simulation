@@ -18,7 +18,7 @@ pub mod tuning;
 
 pub use perception::{Contact, Memory, SoundCue, SoundKind, Source};
 pub use team::{Callout, Fight, Outbox, TeamBoard};
-pub use tuning::{BotTuning, Role, Skill};
+pub use tuning::{BotTuning, MeasuredBehaviour, Role, Skill};
 
 use crate::player::Player;
 use crate::sim::{BombState, Sim};

@@ -11,6 +11,7 @@ members = [
     "crates/ps-sim-net",
     "crates/ps-lineup",
     "crates/ps-lineup-wasm",
+    "crates/ps-sim-wasm",
 ]
 
 [workspace.package]
@@ -31,7 +32,7 @@ ps-rules = { path = "crates/ps-rules" }
 ps-sim = { path = "crates/ps-sim" }
 
 ps-types = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.1" }
-ps-replay = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.1" }
+ps-replay = { git = "https://github.com/SforSkill/Project-s-protocol", rev = "89a699127d4575d47f189985bf2daf682c260543" }
 ps-transport = { git = "https://github.com/SforSkill/Project-s-netcode", tag = "v0.1.0" }
 
 # glam 0.33 is the version re-exported by bevy_math 0.20: the simulation and the
