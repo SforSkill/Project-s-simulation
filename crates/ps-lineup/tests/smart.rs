@@ -620,8 +620,13 @@ fn instructions_describe_only_real_landmarks() {
 #[test]
 fn whole_map_anchors_on_the_real_maps() {
     let d = common::data();
+    // de_foundry ships from content v0.5.0; CI may pin an older content.
+    assert!(d.maps.contains_key("ps_citadel"));
     for map in ["ps_citadel", "de_foundry"] {
-        let def = d.maps[map].clone();
+        let Some(def) = d.maps.get(map).cloned() else {
+            eprintln!("{map} absent de ce contenu : ignorée");
+            continue;
+        };
         let lvl = common::level(def, &d);
         let w = ps_lineup::LineupWorld::new(lvl, &d, &ps_sim::SimConfig::default());
         let b = w.level.def.bounds();
