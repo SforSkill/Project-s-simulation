@@ -236,6 +236,20 @@ impl<W: Write> Recorder<W> {
         })
     }
 
+    /// Writes frames recorded elsewhere (the parent of a retry, the set-up
+    /// of a scenario) before the live ones, with their state hashes.
+    pub fn prefix(
+        &mut self,
+        frames: &[ReplayFrame],
+        states: &[Option<u64>],
+    ) -> Result<(), ReplayError> {
+        for (i, f) in frames.iter().enumerate() {
+            self.w
+                .frame(f.tick, &encode_frame(f, states.get(i).copied().flatten()))?;
+        }
+        Ok(())
+    }
+
     /// Records an input applied before the step of `tick`.
     pub fn input(&mut self, tick: u32, i: SimInput) {
         self.frame.tick = tick;

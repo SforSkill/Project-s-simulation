@@ -206,7 +206,11 @@ fn bench_reconstruction() {
     let (bytes, _) = record(&d);
     let t = std::time::Instant::now();
     call(&mut e, Op::ReplayLoad, &bytes);
-    let a = call(&mut e, Op::ReplayFrames, br#"{"from":0,"to":2560,"every":4}"#);
+    let a = call(
+        &mut e,
+        Op::ReplayFrames,
+        br#"{"from":0,"to":2560,"every":4}"#,
+    );
     let dt = t.elapsed().as_secs_f64();
     println!(
         "2560 ticks (20 s, 6 players) reconstructed with states every 4 ticks in {:.1} ms: {:.0} ticks/s ({:.0}x real time); {} bytes JSON",

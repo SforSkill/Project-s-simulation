@@ -234,14 +234,17 @@ fn fnv64(b: &[u8]) -> u64 {
     h
 }
 
-/// A scenario being played, step by step (the game's local server, or a
-/// headless policy).
-pub struct Run {
+/// The slot of the player in a scenario.
+pub const PLAYER_SLOT: u8 = 0;
+
+/// The rules of an attempt, tick by tick, on any simulation that was set up
+/// with [`Driver::setup`]: opponents' delays and scripts, the end and the
+/// result. Shared by [`Run`] (headless, browser) and the game server.
+#[derive(Debug, Clone)]
+pub struct Driver {
     pub scenario: Scenario,
-    pub sim: Sim,
-    rec: Recorder<Vec<u8>>,
-    cmds: Vec<Option<UserCmd>>,
-    start: u32,
+    /// Simulation tick of the start of the attempt.
+    pub start: u32,
     /// Opponent slots and whether they have started.
     opponents: Vec<(u8, bool)>,
     /// Opponents killed (training respawns them: count each once).
@@ -249,26 +252,35 @@ pub struct Run {
     first_kill: Option<u32>,
     taken: u32,
     done: Option<Attempt>,
-    out_events: Vec<(u32, GameEvent)>,
-    out_shots: Vec<ps_sim::ShotReport>,
 }
 
-/// The slot of the player in a scenario.
-pub const PLAYER_SLOT: u8 = 0;
+/// What [`Driver::setup`] produces: the simulation, the replay header and
+/// origin, and the set-up inputs with the tick they apply at (joins at the
+/// first tick, placement and loadouts after the spawn step).
+pub struct Setup {
+    pub sim: Sim,
+    pub header: ReplayHeader,
+    pub origin: Origin,
+    pub joins: Vec<SimInput>,
+    pub placement: Vec<SimInput>,
+}
 
-impl Run {
-    pub fn start(
+impl Driver {
+    /// Builds the simulation of a scenario and the inputs that set it up.
+    /// The caller applies `joins`, steps once (players spawn), applies
+    /// `placement`, then calls [`Driver::new`] with the current tick.
+    pub fn setup(
         data: Arc<GameData>,
-        scenario: Scenario,
+        scenario: &Scenario,
         game_version: &str,
-    ) -> Result<Run, String> {
+    ) -> Result<Setup, String> {
         scenario.validate(&data)?;
         let header = scenario.header(&data, game_version)?;
         let def = data.maps[&scenario.map].clone();
         let level = Arc::new(
             Level::build(def, &data.materials, &data.movement).map_err(|e| e.to_string())?,
         );
-        let mut sim = Sim::new(
+        let sim = Sim::new(
             data.clone(),
             level,
             header.rules.clone(),
@@ -282,77 +294,62 @@ impl Run {
             slot: Some(PLAYER_SLOT),
             note: scenario.id.clone(),
         };
-        let mut rec =
-            Recorder::with_origin(Vec::new(), &header, Some(&origin)).map_err(|e| e.to_string())?;
-        let mut inputs = vec![SimInput::Join {
+        let mut joins = vec![SimInput::Join {
             slot: PLAYER_SLOT,
             name: "Joueur".into(),
             bot: false,
             team: Some(Team::Attack),
         }];
-        let mut opponents = Vec::new();
+        // Every opponent joins as a human (still), and is handed to a bot
+        // when its delay is over.
         for i in 0..scenario.opponents.len() {
-            let slot = 1 + i as u8;
-            // Every opponent joins as a human (still), and is handed to a bot
-            // when its delay is over.
-            inputs.push(SimInput::Join {
-                slot,
+            joins.push(SimInput::Join {
+                slot: 1 + i as u8,
                 name: format!("Adversaire {}", i + 1),
                 bot: false,
                 team: Some(Team::Defense),
             });
-            opponents.push((slot, false));
         }
-        for i in &inputs {
-            apply(&mut sim, i)?;
-            rec.input(sim.tick, i.clone());
-        }
-        // Players spawn on the first step; place them right after it.
-        let mut cmds: Vec<Option<UserCmd>> = (0..MAX_PLAYERS).map(|_| None).collect();
-        rec.step_sim(&sim, &cmds).map_err(|e| e.to_string())?;
-        sim.step(&mut cmds);
-        sim.drain();
-        let mut place = Scenario::actor_inputs(PLAYER_SLOT, &scenario.player).to_vec();
+        let mut placement = Scenario::actor_inputs(PLAYER_SLOT, &scenario.player).to_vec();
         for (i, o) in scenario.opponents.iter().enumerate() {
-            place.extend(Scenario::actor_inputs(1 + i as u8, &o.actor));
+            placement.extend(Scenario::actor_inputs(1 + i as u8, &o.actor));
         }
-        for i in &place {
-            apply(&mut sim, i)?;
-            rec.input(sim.tick, i.clone());
-        }
-        let start = sim.tick;
-        Ok(Run {
-            scenario,
+        Ok(Setup {
             sim,
-            rec,
-            cmds,
-            start,
-            killed: vec![false; opponents.len()],
-            opponents,
-            first_kill: None,
-            taken: 0,
-            done: None,
-            out_events: Vec::new(),
-            out_shots: Vec::new(),
+            header,
+            origin,
+            joins,
+            placement,
         })
     }
 
-    pub fn tick(&self) -> u32 {
-        self.sim.tick - self.start
+    pub fn new(scenario: Scenario, start: u32) -> Driver {
+        let n = scenario.opponents.len();
+        Driver {
+            scenario,
+            start,
+            opponents: (0..n).map(|i| (1 + i as u8, false)).collect(),
+            killed: vec![false; n],
+            first_kill: None,
+            taken: 0,
+            done: None,
+        }
     }
 
     pub fn result(&self) -> Option<&Attempt> {
         self.done.as_ref()
     }
 
-    /// Simulates one tick with the player's live command (`None` holds the
-    /// last one). Returns the attempt once it is over.
-    pub fn step(&mut self, live: Option<UserCmd>) -> Result<Option<&Attempt>, String> {
+    /// Before the step of `sim.tick`: hands delayed bots over (returns the
+    /// inputs to apply and record) and writes the scripted opponents'
+    /// commands.
+    pub fn before_step(&mut self, sim: &Sim, cmds: &mut [Option<UserCmd>]) -> Vec<SimInput> {
+        let mut inputs = Vec::new();
         if self.done.is_some() {
-            return Ok(self.done.as_ref());
+            return inputs;
         }
-        let rate = self.sim.rate.hz() as f32;
-        let t = self.tick();
+        let rate = sim.rate.hz() as f32;
+        let t = sim.tick.saturating_sub(self.start);
         for (k, o) in self.scenario.opponents.iter().enumerate() {
             let (slot, started) = self.opponents[k];
             let begin = (o.delay_s * rate).round() as u32;
@@ -361,41 +358,36 @@ impl Run {
             }
             match &o.control {
                 Control::Bot { tuning } if !started => {
-                    let i = SimInput::Control {
+                    inputs.push(SimInput::Control {
                         slot,
                         bot: true,
                         tuning: *tuning,
-                    };
-                    apply(&mut self.sim, &i)?;
-                    self.rec.input(self.sim.tick, i);
+                    });
                     self.opponents[k].1 = true;
                 }
-                Control::Scripted { cmds } => {
-                    if let Some(c) = cmds.get((t - begin) as usize) {
+                Control::Scripted { cmds: script } => {
+                    if let Some(c) = script.get((t - begin) as usize) {
                         let mut c = c.clone();
-                        c.tick = self.sim.tick;
-                        self.cmds[slot as usize] = Some(c);
+                        c.tick = sim.tick;
+                        cmds[slot as usize] = Some(c);
                     }
                 }
                 _ => {}
             }
         }
-        if let Some(mut c) = live {
-            c.tick = self.sim.tick;
-            self.cmds[PLAYER_SLOT as usize] = Some(c);
+        inputs
+    }
+
+    /// After a step: reads its events; returns the attempt once it is over.
+    pub fn after_step(&mut self, sim: &Sim, events: &[GameEvent]) -> Option<&Attempt> {
+        if self.done.is_some() {
+            return self.done.as_ref();
         }
-        self.rec
-            .step_sim(&self.sim, &self.cmds)
-            .map_err(|e| e.to_string())?;
-        let tick = self.sim.tick;
-        self.sim.step(&mut self.cmds);
-        let (events, shots) = self.sim.drain();
-        self.out_events
-            .extend(events.iter().cloned().map(|e| (tick, e)));
-        self.out_shots.extend(shots);
+        let rate = sim.rate.hz() as f32;
+        let t = sim.tick.saturating_sub(self.start);
         let me = PlayerId(PLAYER_SLOT);
         let mut died = false;
-        for e in &events {
+        for e in events {
             match e {
                 GameEvent::Damage { victim, amount, .. } if *victim == me => {
                     self.taken += *amount as u32
@@ -412,7 +404,7 @@ impl Run {
                             self.killed[k] = true;
                         }
                         if *killer == Some(me) && self.first_kill.is_none() {
-                            self.first_kill = Some(self.tick());
+                            self.first_kill = Some(t);
                         }
                     }
                 }
@@ -422,55 +414,140 @@ impl Run {
         let opponents_alive = self.killed.iter().filter(|k| !**k).count();
         let limit = (self.scenario.time_limit_s * rate) as u32;
         let s = &self.scenario.success;
-        let over = if died {
-            Some("died")
+        let why = if died {
+            "died"
         } else if s.kill_all && opponents_alive == 0 {
-            Some("all_killed")
-        } else if self.tick() >= limit {
-            Some("time_up")
+            "all_killed"
+        } else if t >= limit {
+            "time_up"
         } else {
-            None
+            return None;
         };
-        if let Some(why) = over {
-            let p = self.sim.player(me).cloned();
-            let (kills, dealt, shots, hits, hs) = p
-                .as_ref()
-                .map(|p| {
-                    (
-                        p.stats.kills,
-                        p.stats.damage,
-                        p.stats.shots,
-                        p.stats.hits,
-                        p.stats.headshots,
-                    )
-                })
-                .unwrap_or_default();
-            let mut reason = why.to_string();
-            let mut ok = !(s.kill_all && opponents_alive > 0) && !(s.survive && died);
-            if ok && s.max_damage_taken.is_some_and(|m| self.taken > m) {
-                ok = false;
-                reason = "damage".into();
-            }
-            if ok && s.min_hits.is_some_and(|m| hits < m) {
-                ok = false;
-                reason = "hits".into();
-            }
-            self.rec.finish(self.sim.tick).map_err(|e| e.to_string())?;
-            self.done = Some(Attempt {
-                scenario: self.scenario.id.clone(),
-                success: ok,
-                reason,
-                ticks: self.tick(),
-                kills,
-                damage_dealt: dealt,
-                damage_taken: self.taken,
-                shots,
-                hits,
-                headshots: hs,
-                time_to_first_kill_s: self.first_kill.map(|t| t as f32 / rate),
-            });
+        let (kills, dealt, shots, hits, hs) = sim
+            .player(me)
+            .map(|p| {
+                (
+                    p.stats.kills,
+                    p.stats.damage,
+                    p.stats.shots,
+                    p.stats.hits,
+                    p.stats.headshots,
+                )
+            })
+            .unwrap_or_default();
+        let mut reason = why.to_string();
+        let mut ok = !(s.kill_all && opponents_alive > 0) && !(s.survive && died);
+        if ok && s.max_damage_taken.is_some_and(|m| self.taken > m) {
+            ok = false;
+            reason = "damage".into();
         }
-        Ok(self.done.as_ref())
+        if ok && s.min_hits.is_some_and(|m| hits < m) {
+            ok = false;
+            reason = "hits".into();
+        }
+        self.done = Some(Attempt {
+            scenario: self.scenario.id.clone(),
+            success: ok,
+            reason,
+            ticks: t,
+            kills,
+            damage_dealt: dealt,
+            damage_taken: self.taken,
+            shots,
+            hits,
+            headshots: hs,
+            time_to_first_kill_s: self.first_kill.map(|t| t as f32 / rate),
+        });
+        self.done.as_ref()
+    }
+}
+
+/// A scenario being played, step by step, headless or in the browser.
+pub struct Run {
+    pub scenario: Scenario,
+    pub sim: Sim,
+    pub driver: Driver,
+    rec: Recorder<Vec<u8>>,
+    cmds: Vec<Option<UserCmd>>,
+    out_events: Vec<(u32, GameEvent)>,
+    out_shots: Vec<ps_sim::ShotReport>,
+}
+
+impl Run {
+    pub fn start(
+        data: Arc<GameData>,
+        scenario: Scenario,
+        game_version: &str,
+    ) -> Result<Run, String> {
+        let Setup {
+            mut sim,
+            header,
+            origin,
+            joins,
+            placement,
+        } = Driver::setup(data, &scenario, game_version)?;
+        let mut rec =
+            Recorder::with_origin(Vec::new(), &header, Some(&origin)).map_err(|e| e.to_string())?;
+        for i in &joins {
+            apply(&mut sim, i)?;
+            rec.input(sim.tick, i.clone());
+        }
+        // Players spawn on the first step; place them right after it.
+        let mut cmds: Vec<Option<UserCmd>> = (0..MAX_PLAYERS).map(|_| None).collect();
+        rec.step_sim(&sim, &cmds).map_err(|e| e.to_string())?;
+        sim.step(&mut cmds);
+        sim.drain();
+        for i in &placement {
+            apply(&mut sim, i)?;
+            rec.input(sim.tick, i.clone());
+        }
+        let driver = Driver::new(scenario.clone(), sim.tick);
+        Ok(Run {
+            scenario,
+            sim,
+            driver,
+            rec,
+            cmds,
+            out_events: Vec::new(),
+            out_shots: Vec::new(),
+        })
+    }
+
+    pub fn tick(&self) -> u32 {
+        self.sim.tick - self.driver.start
+    }
+
+    pub fn result(&self) -> Option<&Attempt> {
+        self.driver.result()
+    }
+
+    /// Simulates one tick with the player's live command (`None` holds the
+    /// last one). Returns the attempt once it is over.
+    pub fn step(&mut self, live: Option<UserCmd>) -> Result<Option<&Attempt>, String> {
+        if self.driver.result().is_some() {
+            return Ok(self.driver.result());
+        }
+        for i in self.driver.before_step(&self.sim, &mut self.cmds) {
+            apply(&mut self.sim, &i)?;
+            self.rec.input(self.sim.tick, i);
+        }
+        if let Some(mut c) = live {
+            c.tick = self.sim.tick;
+            self.cmds[PLAYER_SLOT as usize] = Some(c);
+        }
+        self.rec
+            .step_sim(&self.sim, &self.cmds)
+            .map_err(|e| e.to_string())?;
+        let tick = self.sim.tick;
+        self.sim.step(&mut self.cmds);
+        let (events, shots) = self.sim.drain();
+        self.out_events
+            .extend(events.iter().cloned().map(|e| (tick, e)));
+        self.out_shots.extend(shots);
+        if self.driver.after_step(&self.sim, &events).is_some() {
+            self.rec.finish(self.sim.tick).map_err(|e| e.to_string())?;
+        }
+        Ok(self.driver.result())
     }
 
     /// Events and shots simulated since the last call (for a viewer).

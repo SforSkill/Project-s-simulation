@@ -185,6 +185,11 @@ impl Timeline {
         &self.frames
     }
 
+    /// Recorded state hashes, by frame index.
+    pub fn states(&self) -> &[Option<u64>] {
+        &self.states
+    }
+
     /// A playable checkpoint at `tick`: the replay cut there, as a new
     /// `.psrp` whose origin points to this one. Loading it re-simulates its
     /// inputs and resumes exactly at `tick` (same state hash). The parent

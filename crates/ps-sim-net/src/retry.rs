@@ -113,16 +113,144 @@ pub fn ghost(
     Ok(out)
 }
 
+/// The slot an input is about, if any.
+pub fn input_slot(i: &SimInput) -> Option<u8> {
+    match i {
+        SimInput::Join { slot, .. }
+        | SimInput::Leave { slot }
+        | SimInput::Team { slot, .. }
+        | SimInput::Buy { slot, .. }
+        | SimInput::Teleport { slot, .. }
+        | SimInput::Control { slot, .. }
+        | SimInput::Loadout { slot, .. } => Some(*slot),
+        SimInput::ForceStart => None,
+    }
+}
+
+/// What the recording still dictates after the hand-over: the commands of
+/// the ghosts (recorded humans that were not handed to bots) and the recorded
+/// inputs that concern neither the retried player nor the slots handed to
+/// bots. Shared by [`Retry`] and the game server's retry mode.
+#[derive(Debug, Clone)]
+pub struct Feed {
+    frames: Vec<ReplayFrame>,
+    next: usize,
+    pub slot: u8,
+    /// Slots handed to bots: no recorded command or input for them.
+    pub bots: Vec<u8>,
+    /// Recorded inputs refused by the branch (they no longer make sense).
+    pub refused: u32,
+}
+
+impl Feed {
+    /// Prepares the commands of the coming tick (`sim.tick`) and applies the
+    /// recorded inputs that still apply; returns the inputs applied, for the
+    /// recorder. The retried player's slot is left to the caller.
+    pub fn before_step(
+        &mut self,
+        sim: &mut ps_sim::Sim,
+        cmds: &mut [Option<UserCmd>],
+    ) -> Vec<SimInput> {
+        let tick = sim.tick;
+        let mut applied = Vec::new();
+        while let Some(f) = self.frames.get(self.next).filter(|f| f.tick <= tick) {
+            self.next += 1;
+            if f.tick < tick {
+                continue;
+            }
+            for i in &f.inputs {
+                let s = input_slot(i);
+                if s == Some(self.slot) || s.is_some_and(|s| self.bots.contains(&s)) {
+                    continue;
+                }
+                match apply(sim, i) {
+                    Ok(_) => applied.push(i.clone()),
+                    Err(_) => self.refused += 1,
+                }
+            }
+            for (s, c) in &f.cmds {
+                if *s != self.slot
+                    && !self.bots.contains(s)
+                    && let Some(x) = cmds.get_mut(*s as usize)
+                {
+                    *x = Some(c.clone());
+                }
+            }
+        }
+        for b in &self.bots {
+            if let Some(x) = cmds.get_mut(*b as usize) {
+                *x = None;
+            }
+        }
+        applied
+    }
+}
+
+/// The start of a retry: the recorded match at `plan.tick` (cursor), the
+/// hand-over inputs to apply (not applied yet, so that the caller can record
+/// them) and the feed of what the recording still dictates.
+pub fn prepare(tl: &Timeline, plan: &RetryPlan) -> Result<(Cursor, Vec<SimInput>, Feed), String> {
+    let cursor = tl.at(plan.tick)?;
+    let me = cursor
+        .sim
+        .player(PlayerId(plan.slot))
+        .ok_or_else(|| format!("aucun joueur dans l'emplacement {}", plan.slot))?;
+    if me.controller == Controller::Dummy {
+        return Err("une cible d'entraînement ne se reprend pas".into());
+    }
+    let mut handover = Vec::new();
+    if me.controller == Controller::Bot {
+        handover.push(SimInput::Control {
+            slot: plan.slot,
+            bot: false,
+            tuning: None,
+        });
+    }
+    let humans: Vec<u8> = cursor
+        .sim
+        .iter_players()
+        .filter(|p| p.controller == Controller::Human && p.id.0 != plan.slot)
+        .map(|p| p.id.0)
+        .collect();
+    let mut bots = Vec::new();
+    for s in &humans {
+        let tuning = match &plan.opponents {
+            Opponents::Recorded => continue,
+            Opponents::Reactive => None,
+            Opponents::Behaviour(t) => t.iter().find(|(x, _)| x == s).map(|(_, t)| *t),
+        };
+        handover.push(SimInput::Control {
+            slot: *s,
+            bot: true,
+            tuning,
+        });
+        bots.push(*s);
+    }
+    let feed = Feed {
+        frames: tl
+            .frames()
+            .iter()
+            .filter(|f| f.tick >= plan.tick)
+            .cloned()
+            .collect(),
+        next: 0,
+        slot: plan.slot,
+        bots,
+        refused: 0,
+    };
+    Ok((cursor, handover, feed))
+}
+
 /// A retry in progress.
 pub struct Retry {
     tl: Arc<Timeline>,
     pub plan: RetryPlan,
     pub cursor: Cursor,
-    /// Slots handed to bots (their recorded commands are dropped).
-    bots: Vec<u8>,
+    pub feed: Feed,
     /// The hand-over inputs, applied at the start tick.
     pub handover: Vec<SimInput>,
     frames: Vec<ReplayFrame>,
+    pending: Vec<SimInput>,
     pub events: Vec<(u32, GameEvent)>,
 }
 
@@ -131,66 +259,16 @@ impl Retry {
     /// hand-over (`SimInput::Control`) of the retried player and, for
     /// reactive or behaviour opponents, of every other recorded human.
     pub fn start(tl: Arc<Timeline>, plan: RetryPlan) -> Result<Retry, String> {
-        let mut cursor = tl.at(plan.tick)?;
-        let me = cursor
-            .sim
-            .player(PlayerId(plan.slot))
-            .ok_or_else(|| format!("aucun joueur dans l'emplacement {}", plan.slot))?;
-        if me.controller == Controller::Dummy {
-            return Err("une cible d'entraînement ne se reprend pas".into());
-        }
-        let mut handover = Vec::new();
-        if me.controller == Controller::Bot {
-            handover.push(SimInput::Control {
-                slot: plan.slot,
-                bot: false,
-                tuning: None,
-            });
-        }
-        let humans: Vec<u8> = cursor
-            .sim
-            .iter_players()
-            .filter(|p| p.controller == Controller::Human && p.id.0 != plan.slot)
-            .map(|p| p.id.0)
-            .collect();
-        let mut bots = Vec::new();
-        match &plan.opponents {
-            Opponents::Recorded => {}
-            Opponents::Reactive => {
-                for s in &humans {
-                    handover.push(SimInput::Control {
-                        slot: *s,
-                        bot: true,
-                        tuning: None,
-                    });
-                    bots.push(*s);
-                }
-            }
-            Opponents::Behaviour(t) => {
-                for s in &humans {
-                    let tuning = t.iter().find(|(x, _)| x == s).map(|(_, t)| *t);
-                    handover.push(SimInput::Control {
-                        slot: *s,
-                        bot: true,
-                        tuning,
-                    });
-                    bots.push(*s);
-                }
-            }
-        }
+        let (mut cursor, handover, feed) = prepare(&tl, &plan)?;
         for i in &handover {
             apply(&mut cursor.sim, i)?;
-        }
-        // The retried player starts from their last recorded command (held
-        // buttons and aim), like a client that has not sent anything yet.
-        for s in &bots {
-            cursor.cmds[*s as usize] = None;
         }
         Ok(Retry {
             tl,
             plan,
             cursor,
-            bots,
+            feed,
+            pending: handover.clone(),
             handover,
             frames: Vec::new(),
             events: Vec::new(),
@@ -209,29 +287,25 @@ impl Retry {
     /// command for the slots handed to bots (they decide), `live` for the
     /// retried player (`None` holds their last command).
     pub fn step(&mut self, live: Option<UserCmd>) -> Result<Vec<GameEvent>, String> {
-        let slot = self.plan.slot as usize;
-        let bots = self.bots.clone();
         let tick = self.cursor.sim.tick;
-        let first = self.frames.is_empty();
-        // The retried player's recorded commands are ignored: the live
-        // command, or else their last one, held.
-        let mine = live.or_else(|| self.cursor.cmds[slot].clone());
-        let mut edit = |_: u32, cmds: &mut [Option<UserCmd>]| {
-            cmds[slot] = mine.clone();
-            for b in &bots {
-                cmds[*b as usize] = None;
-            }
-        };
-        let tl = self.tl.clone();
-        let ev = tl.step(&mut self.cursor, &mut edit, false)?;
+        let c = &mut self.cursor;
+        let applied = self.feed.before_step(&mut c.sim, &mut c.cmds);
+        self.pending.extend(applied);
+        if let Some(l) = live {
+            c.cmds[self.plan.slot as usize] = Some(l);
+        }
+        c.last_cmds = c
+            .cmds
+            .iter()
+            .enumerate()
+            .filter_map(|(i, x)| x.as_ref().map(|x| (i as u8, x.clone())))
+            .collect();
+        c.sim.step(&mut c.cmds);
+        let ev = c.sim.drain().0;
         self.frames.push(ReplayFrame {
             tick,
-            inputs: if first {
-                self.handover.clone()
-            } else {
-                Vec::new()
-            },
-            cmds: self.cursor.last_cmds.clone(),
+            inputs: std::mem::take(&mut self.pending),
+            cmds: c.last_cmds.clone(),
         });
         self.events.extend(ev.iter().cloned().map(|e| (tick, e)));
         Ok(ev)
