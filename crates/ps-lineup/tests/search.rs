@@ -405,3 +405,26 @@ fn records_dedup_report_and_video_plan() {
     assert_eq!(full.chapters.first().unwrap().0, Segment::Placement);
     assert_eq!(short.chapters.first().unwrap().0, Segment::Landmark);
 }
+
+/// The outside camera of a video sees the landing point through the map's
+/// collision (a wall between the default camera and the target is avoided).
+#[test]
+fn video_cameras_see_the_throw() {
+    use ps_lineup::video::{Cut, Segment, Sight, plan_in};
+    let w = world();
+    let target = Target::Point {
+        pos: Vec3::new(100.0, 0.0, -600.0),
+        radius: 48.0,
+    };
+    let r = search(
+        &w,
+        &quick(target, SearchMode::FixedPosition { feet: Vec3::ZERO }),
+        &AtomicBool::new(false),
+        &no_progress,
+    );
+    let a = LineupRecord::from_solution(&w, &target, &r.solutions[0]);
+    let p = plan_in(&w, &a, 64.0, 24, Cut::Short);
+    for f in p.frames.iter().filter(|f| f.segment == Segment::Result) {
+        assert!(w.clear(f.eye, a.end + Vec3::Y * 8.0), "{:?}", f.eye);
+    }
+}

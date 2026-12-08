@@ -159,8 +159,77 @@ pub fn overlay(rec: &LineupRecord) -> Vec<String> {
     v
 }
 
+/// Outside cameras with a clear view: ray tests against the map's collision
+/// (walls, crates, the collision of dressing props).
+pub trait Sight {
+    /// Nothing blocks the segment `a`–`b`.
+    fn clear(&self, a: Vec3, b: Vec3) -> bool;
+}
+
+/// No map: every camera is accepted (tests, plans without a world).
+pub struct NoSight;
+
+impl Sight for NoSight {
+    fn clear(&self, _: Vec3, _: Vec3) -> bool {
+        true
+    }
+}
+
+impl Sight for crate::LineupWorld {
+    fn clear(&self, a: Vec3, b: Vec3) -> bool {
+        self.level.world.line_of_sight(a, b)
+    }
+}
+
+/// The best outside camera looking at `looks` (every point should be seen),
+/// starting from `wanted`: candidates around `centre` at several azimuths,
+/// distances and heights; the first that sees the most points wins (ties:
+/// closest to `wanted`).
+fn outside_camera(sight: &dyn Sight, wanted: Vec3, centre: Vec3, looks: &[Vec3]) -> Vec3 {
+    let seen = |c: Vec3| looks.iter().filter(|p| sight.clear(c, **p)).count();
+    let mut best = (seen(wanted), -wanted.distance(wanted), wanted);
+    if best.0 == looks.len() {
+        return wanted;
+    }
+    let off = wanted - centre;
+    let dist = (off * Vec3::new(1.0, 0.0, 1.0)).length().max(120.0);
+    let base = off.z.atan2(off.x);
+    for k in 0..16 {
+        let a = base + (k as f32) * std::f32::consts::TAU / 16.0;
+        for d in [dist, dist * 0.6, dist * 1.4] {
+            for h in [off.y.max(80.0), off.y.max(80.0) * 1.8, 60.0] {
+                let c = centre + Vec3::new(a.cos() * d, h, a.sin() * d);
+                // The camera itself must be in the open.
+                if !sight.clear(centre + Vec3::Y * 8.0, c) {
+                    continue;
+                }
+                let n = seen(c);
+                let score = (n, -c.distance(wanted), c);
+                if score.0 > best.0 || (score.0 == best.0 && score.1 > best.1) {
+                    best = score;
+                }
+            }
+        }
+        if best.0 == looks.len() && k >= 1 {
+            break;
+        }
+    }
+    best.2
+}
+
 /// The camera plan of a video at `fps` frames a second.
 pub fn plan(rec: &LineupRecord, eye_height: f32, fps: u32, cut: Cut) -> VideoPlan {
+    plan_in(&NoSight, rec, eye_height, fps, cut)
+}
+
+/// [`plan`] with outside cameras that see the throw (`world`: the map).
+pub fn plan_in(
+    sight: &dyn Sight,
+    rec: &LineupRecord,
+    eye_height: f32,
+    fps: u32,
+    cut: Cut,
+) -> VideoPlan {
     let fps = fps.clamp(10, 60);
     let dt = 1.0 / fps as f32;
     let s = &rec.spec;
@@ -369,7 +438,10 @@ pub fn plan(rec: &LineupRecord, eye_height: f32, fps: u32, cut: Cut) -> VideoPla
         .map(|p| p.distance(mid))
         .fold(0.0f32, f32::max)
         .max(200.0);
-    let cam = release + back * (span * 0.6).min(600.0) + Vec3::Y * (span * 0.5).clamp(160.0, 700.0);
+    let wanted =
+        release + back * (span * 0.6).min(600.0) + Vec3::Y * (span * 0.5).clamp(160.0, 700.0);
+    let looks = [release + Vec3::Y * eye_height, mid, rec.end + Vec3::Y * 8.0];
+    let cam = outside_camera(sight, wanted, (release + rec.end) * 0.5, &looks);
     let flight = rec.flight_time.max(path_dt);
     let k = n(flight);
     for i in 0..=k {
@@ -393,7 +465,12 @@ pub fn plan(rec: &LineupRecord, eye_height: f32, fps: u32, cut: Cut) -> VideoPla
     }
     // 7. Result: looking at the landing point from the thrower's side.
     chapters.push((Segment::Result, Segment::Result.title_fr().to_string(), t));
-    let rc = rec.end + back * 260.0 + Vec3::Y * 160.0;
+    let rc = outside_camera(
+        sight,
+        rec.end + back * 260.0 + Vec3::Y * 160.0,
+        rec.end + Vec3::Y * 16.0,
+        &[rec.end + Vec3::Y * 8.0],
+    );
     let k = n(HOLD + 1.0);
     for _ in 0..k {
         push(

@@ -30,7 +30,7 @@ use ps_lineup::export::{
     LineupRecord, ValidationStatus, pregeneration_targets, replacement_request, revalidate_report,
 };
 use ps_lineup::search::{SearchRequest, search};
-use ps_lineup::video::{Cut, plan};
+use ps_lineup::video::{Cut, plan_in};
 use ps_lineup::vision::{Gray, check, project, stability};
 use ps_lineup::{LineupWorld, SearchMode, Stance, Target};
 use ps_sim::{GameData, Level, SimConfig};
@@ -322,7 +322,8 @@ fn cmd_video_plan(args: &[String]) -> Result<(), String> {
         Stance::Standing => d.movement.eye_height,
         Stance::Crouched => d.movement.duck_eye_height,
     };
-    let p = plan(&rec, eye, fps, cut);
+    let w = world(&d, &rec.deps.map)?;
+    let p = plan_in(&w, &rec, eye, fps, cut);
     out(&serde_json::to_value(&p).map_err(|e| e.to_string())?);
     Ok(())
 }
