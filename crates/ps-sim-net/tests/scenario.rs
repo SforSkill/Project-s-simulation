@@ -43,7 +43,7 @@ fn spots(d: &Arc<GameData>, map: &str) -> (Vec3, Vec3) {
 }
 
 fn scenario(d: &Arc<GameData>, control: Control) -> Scenario {
-    let map = "de_foundry";
+    let map = "ps_citadel";
     let (a, b) = spots(d, map);
     let loadout = Loadout {
         health: 100,

@@ -11,20 +11,20 @@ fn init() -> (Engine, Arc<GameData>) {
     let dir = ps_sim_core::config::find_data_dir();
     let req = InitRequest::from_dir(&dir).unwrap();
     let (e, a) = Engine::init(&req).unwrap();
-    assert!(a.maps.contains(&"de_foundry".to_string()));
+    assert!(a.maps.contains(&"ps_citadel".to_string()));
     assert!(a.weapons.iter().any(|w| !w.recoil_pattern.is_empty()));
     let d = e.data().clone();
     (e, d)
 }
 
-/// A 20 s match on Foundry, two scripted humans, four bots.
+/// A 20 s match on Citadel, two scripted humans, four bots.
 fn record(d: &Arc<GameData>) -> (Vec<u8>, Vec<u64>) {
     let mut rules = d.rules_profile("competitive").unwrap();
     rules.warmup_time = 0.0;
     rules.freeze_time = 1.0;
     let h = ReplayHeader {
         game_version: "test".into(),
-        map: "de_foundry".into(),
+        map: "ps_citadel".into(),
         profile: "competitive".into(),
         rules: rules.clone(),
         sim: SimConfig::default(),
@@ -33,7 +33,7 @@ fn record(d: &Arc<GameData>) -> (Vec<u8>, Vec<u64>) {
         started_unix: 0,
     };
     let level =
-        Arc::new(Level::build(d.maps["de_foundry"].clone(), &d.materials, &d.movement).unwrap());
+        Arc::new(Level::build(d.maps["ps_citadel"].clone(), &d.materials, &d.movement).unwrap());
     let mut sim = Sim::new(d.clone(), level, rules, SimConfig::default(), 5).unwrap();
     let mut rec = Recorder::new(Vec::new(), &h).unwrap();
     for i in 0..6u8 {
@@ -127,7 +127,7 @@ fn a_scenario_runs_with_live_commands() {
         .unwrap()
         .id
         .clone();
-    let level = Level::build(d.maps["ps_aim_duel"].clone(), &d.materials, &d.movement).unwrap();
+    let level = Level::build(d.maps["ps_duel_lab"].clone(), &d.materials, &d.movement).unwrap();
     let (mins, maxs) = ps_movement::controller::hull_for(&d.movement, false);
     let feet = level
         .nav
@@ -137,7 +137,7 @@ fn a_scenario_runs_with_live_commands() {
         .find(|p| !level.world.box_in_solid(*p, mins, maxs))
         .unwrap();
     let scenario = serde_json::json!({
-        "version": 1, "id": "web.test", "title": "t", "map": "ps_aim_duel", "source": null,
+        "version": 1, "id": "web.test", "title": "t", "map": "ps_duel_lab", "source": null,
         "player": {"feet": feet.to_array(), "view": [0.0, 0.0], "crouched": false,
                    "loadout": {"health": 100, "armor": 0, "helmet": false, "weapons": [rifle]}},
         "opponents": [], "time_limit_s": 3.0,
