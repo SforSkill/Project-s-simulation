@@ -189,3 +189,91 @@ fn floor_finds_the_ground_under_a_plan_point() {
             .is_err()
     );
 }
+
+#[test]
+fn phase4_operations_answer_json() {
+    let e = engine();
+    let feet = spawn_feet(&e);
+    let spec = ThrowSpec::still(
+        GrenadeKind::Smoke,
+        feet,
+        ViewAngles::new(20.0, 0.0),
+        Stance::Standing,
+        ThrowMode::Full,
+    );
+    let end = simulate(e.world(), &spec).end;
+    let target = Target::Point {
+        pos: end,
+        radius: 64.0,
+    };
+    let req = serde_json::json!({ "spec": spec, "target": target, "trials": 16, "seed": 2 });
+    let out = e.call(Op::Sensitivity, &req.to_string()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(v["dims"].as_array().unwrap().len() >= 5, "{out}");
+    let req = serde_json::json!({
+        "spec": spec, "target": target, "range_deg": 1.0, "step_deg": 0.5
+    });
+    let out = e.call(Op::Tolerance, &req.to_string()).unwrap();
+    assert!(out.contains("yaw_tolerance"));
+    // A 1000 × 1000 grid is refused.
+    let req = serde_json::json!({
+        "spec": spec, "target": target, "range_deg": 50.0, "step_deg": 0.05
+    });
+    assert!(e.call(Op::Tolerance, &req.to_string()).is_err());
+    let req = serde_json::json!({
+        "min": feet - Vec3::new(400.0, 2.0, 400.0),
+        "max": feet + Vec3::new(400.0, 2.0, 400.0),
+        "stance": "standing",
+        "eye": feet + Vec3::Y * 64.0,
+    });
+    let out = e.call(Op::Anchors, &req.to_string()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["map"], "ps_citadel");
+    assert!(v["crosshair"].as_array().is_some());
+    let out = e.call(Op::Callouts, "{}").unwrap();
+    assert!(out.contains("callouts"));
+    // Record, then similarity with itself (duplicate) and the report.
+    let mut s = SearchRequest::new(
+        GrenadeKind::Smoke,
+        target,
+        SearchMode::FixedPosition { feet },
+    );
+    s.budget = 20_000;
+    s.robustness_trials = 16;
+    s.threads = 1;
+    let r = search(e.world(), &s, &AtomicBool::new(false), &|_| {});
+    let sol = r
+        .solutions
+        .first()
+        .expect("a lineup to its own landing point");
+    let rec = serde_json::json!({ "target": target, "solution": sol });
+    let out = e.call(Op::Record, &rec.to_string()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let record = v["record"].clone();
+    assert_eq!(record["schema"], 2);
+    assert!(!record["path"].as_array().unwrap().is_empty());
+    let out = e
+        .call(
+            Op::Similarity,
+            &serde_json::json!({ "a": record, "b": record }).to_string(),
+        )
+        .unwrap();
+    assert!(out.contains("\"verdict\":\"duplicate\""), "{out}");
+    let out = e
+        .call(
+            Op::Report,
+            &serde_json::json!({ "record": record, "trials": 0 }).to_string(),
+        )
+        .unwrap();
+    assert!(out.contains("\"status\":\"valid\""), "{out}");
+    // Searching again reuses the engine's cache.
+    let first = e
+        .call(Op::Search, &serde_json::to_string(&s).unwrap())
+        .unwrap();
+    let again = e
+        .call(Op::Search, &serde_json::to_string(&s).unwrap())
+        .unwrap();
+    let ev = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap()["evaluated"].clone();
+    assert!(ev(&again).as_u64().unwrap() < ev(&first).as_u64().unwrap());
+    let _ = ValidationStatus::Valid;
+}

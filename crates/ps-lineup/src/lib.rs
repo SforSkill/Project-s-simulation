@@ -26,11 +26,12 @@ pub mod score;
 pub mod search;
 pub mod target;
 pub mod throw;
+pub mod vision;
 pub mod world;
 
 pub use anchors::{CrosshairAnchor, PositionAnchor, PositionAnchorKind};
 pub use export::{LineupDeps, LineupRecord, ValidationStatus};
-pub use robust::{ErrorModel, Robustness};
+pub use robust::{ErrorModel, Robustness, Sensitivity};
 pub use score::{QualityWeights, Scores};
 pub use search::{SearchMode, SearchProgress, SearchRequest, SearchResult, Solution};
 pub use target::Target;
