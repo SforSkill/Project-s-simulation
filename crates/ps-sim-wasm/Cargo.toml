@@ -1,0 +1,27 @@
+[package]
+name = "ps-sim-wasm"
+description = "Project S: the simulation for the browser (replay reconstruction, training scenarios, recoil), WebAssembly, JSON in and out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam.workspace = true
+ps-sim.workspace = true
+ps-sim-core.workspace = true
+ps-sim-net = { path = "../ps-sim-net", default-features = false }
+ps-weapons.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ps-movement.workspace = true
+
+[lints]
+workspace = true

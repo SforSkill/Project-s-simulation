@@ -332,6 +332,67 @@ impl Sim {
         Some(id)
     }
 
+    /// Hands a player over to another controller in the middle of a match
+    /// (Replay & Retry): a recorded human becomes a bot that re-decides from
+    /// its current state (`tuning`: its own skill profile, or the match's), or
+    /// a bot becomes a human driven by live commands. The player keeps its
+    /// state (position, health, inventory, money); only who decides changes.
+    /// Dummies (training targets) cannot be handed over.
+    pub fn set_controller(
+        &mut self,
+        id: PlayerId,
+        controller: Controller,
+        tuning: Option<BotTuning>,
+    ) -> Result<(), String> {
+        let seed = self.seed;
+        let match_tuning = self.bot_tuning();
+        let p = self
+            .players
+            .get_mut(id.0 as usize)
+            .and_then(|p| p.as_mut())
+            .ok_or_else(|| format!("aucun joueur dans l'emplacement {}", id.0))?;
+        if p.controller == Controller::Dummy || controller == Controller::Dummy {
+            return Err("les cibles d'entraînement ne changent pas de contrôleur".into());
+        }
+        let team = p.team;
+        p.controller = controller;
+        match controller {
+            Controller::Bot => {
+                let t = tuning.unwrap_or(match_tuning);
+                t.validate()?;
+                if let Some(b) = self.bots.get_mut(&id) {
+                    b.retune(t, seed);
+                } else {
+                    let slot = self
+                        .bots
+                        .keys()
+                        .filter(|b| {
+                            self.players[b.0 as usize]
+                                .as_ref()
+                                .is_some_and(|o| o.team == team)
+                        })
+                        .count() as u8;
+                    self.bots.insert(id, BotBrain::new(id, seed, t, slot));
+                    self.bot_order.push(id);
+                    self.bot_order.sort_unstable();
+                }
+            }
+            _ => {
+                self.bots.remove(&id);
+                self.bot_order.retain(|b| *b != id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Fingerprint of the hidden state that public fields do not show: the
+    /// random stream, entity counter and pending round strip. Part of the deep
+    /// state hash of replays (`ps_sim_net::record::deep_state_hash`).
+    pub fn hidden_state(&self) -> (u64, u16, bool) {
+        let mut r = self.rng;
+        (r.next_u64(), self.next_entity, self.strip_on_next_round)
+    }
+
     pub fn remove_player(&mut self, id: PlayerId) {
         if let Some(p) = self.players[id.0 as usize].take() {
             if self.bomb == BombState::Carried(id) {

@@ -41,7 +41,58 @@ impl Default for BotTuning {
     }
 }
 
+/// What was measured of a real player, for the Behaviour Simulation of the
+/// branching replays: a bot then plays in their place with these traits.
+/// Every field is optional: a missing measure keeps the base tuning.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct MeasuredBehaviour {
+    /// Median time (s) from first sight of an enemy to the first shot.
+    pub reaction_s: Option<f32>,
+    /// Share of the team's opening duels this player took (even share =
+    /// `1 / team_size`).
+    pub opening_share: Option<f32>,
+    pub team_size: u8,
+    /// Fraction of the teammates' deaths this player traded.
+    pub trade_rate: Option<f32>,
+}
+
 impl BotTuning {
+    /// A bot tuned on a real player's measures. The mapping inverts the bots'
+    /// own reaction table (`Skill::new`): it reproduces a reaction time, an
+    /// appetite for opening duels and a trading habit, **not** the player's
+    /// decisions. Reasoned, not calibrated on human matches.
+    pub fn from_measured(m: &MeasuredBehaviour, base: BotTuning) -> BotTuning {
+        let mut t = base;
+        t.personality_spread = 0.0;
+        if let Some(r) = m.reaction_s.filter(|r| r.is_finite() && *r > 0.0) {
+            // Middle of the reaction range by skill: 0 → 0.60 s, 0.4 → 0.365 s,
+            // 0.7 → 0.26 s, 1 → 0.20 s (decreasing): invert piecewise.
+            let pts = [(0.0f32, 0.60f32), (0.4, 0.365), (0.7, 0.26), (1.0, 0.20)];
+            t.mechanical_skill = if r >= pts[0].1 {
+                0.0
+            } else if r <= pts[3].1 {
+                1.0
+            } else {
+                let mut v = 0.0;
+                for w in pts.windows(2) {
+                    let ((s0, r0), (s1, r1)) = (w[0], w[1]);
+                    if r <= r0 && r >= r1 {
+                        v = s0 + (s1 - s0) * (r0 - r) / (r0 - r1);
+                        break;
+                    }
+                }
+                v
+            };
+        }
+        if let Some(o) = m.opening_share.filter(|o| o.is_finite()) {
+            let even = 1.0 / f32::from(m.team_size.max(1));
+            t.aggressiveness = (0.5 * o / even).clamp(0.0, 1.0);
+        }
+        if let Some(tr) = m.trade_rate.filter(|t| t.is_finite()) {
+            t.teamwork = (0.3 + tr).clamp(0.0, 1.0);
+        }
+        t
+    }
     /// Legacy single difficulty (0 = easy, 1 = hard): both axes follow it.
     pub fn from_difficulty(d: f32) -> Self {
         let d = d.clamp(0.0, 1.0);
@@ -329,6 +380,36 @@ impl Skill {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_behaviour_inverts_the_reaction_table() {
+        let base = BotTuning::default();
+        let m = |r| MeasuredBehaviour {
+            reaction_s: Some(r),
+            ..Default::default()
+        };
+        assert_eq!(
+            BotTuning::from_measured(&m(0.9), base).mechanical_skill,
+            0.0
+        );
+        assert_eq!(
+            BotTuning::from_measured(&m(0.1), base).mechanical_skill,
+            1.0
+        );
+        assert!((BotTuning::from_measured(&m(0.365), base).mechanical_skill - 0.4).abs() < 1e-5);
+        assert!((BotTuning::from_measured(&m(0.23), base).mechanical_skill - 0.85).abs() < 1e-5);
+        let o = MeasuredBehaviour {
+            opening_share: Some(0.4),
+            team_size: 5,
+            trade_rate: Some(0.25),
+            ..Default::default()
+        };
+        let t = BotTuning::from_measured(&o, base);
+        assert_eq!(t.aggressiveness, 1.0);
+        assert!((t.teamwork - 0.55).abs() < 1e-6);
+        assert_eq!(t.mechanical_skill, base.mechanical_skill);
+        t.validate().unwrap();
+    }
 
     #[test]
     fn reaction_ranges_follow_the_table() {

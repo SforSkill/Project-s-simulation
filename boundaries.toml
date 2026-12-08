@@ -34,3 +34,7 @@ internal = ["ps-sim", "ps-sim-core", "ps-physics", "ps-movement", "ps-weapons"]
 # Browser build of the lineup engine: the engine and the data loader only.
 [rules."ps-lineup-wasm"]
 internal = ["ps-lineup", "ps-sim", "ps-sim-core", "ps-weapons"]
+
+# Browser build of the simulation: replays (reconstruction) and training scenarios, no transport.
+[rules."ps-sim-wasm"]
+internal = ["ps-sim", "ps-sim-core", "ps-sim-net", "ps-weapons", "ps-movement"]

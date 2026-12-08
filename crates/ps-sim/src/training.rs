@@ -26,6 +26,17 @@ pub struct Teleport {
     pub crouched: bool,
 }
 
+/// Equipment of a player in a training scenario: health, armour and the
+/// weapons in hand (catalogue names of `configs/weapons.toml`). Every weapon
+/// is given full; the first one listed is drawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Loadout {
+    pub health: i32,
+    pub armor: u8,
+    pub helmet: bool,
+    pub weapons: Vec<String>,
+}
+
 /// One console command of a training session. `setang` takes a roll for
 /// compatibility with common console habits; it must be 0.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -188,6 +199,66 @@ impl Sim {
             alive: true,
             teleported: true,
         });
+        Ok(())
+    }
+}
+
+impl Sim {
+    /// Equips a living player for a scenario (training mode only): health
+    /// (1–100), armour (0–100), helmet, weapons. The previous weapons are
+    /// removed (knife and bomb kept); nothing is paid.
+    pub fn training_loadout(&mut self, id: PlayerId, l: &Loadout) -> Result<(), String> {
+        use ps_weapons::{GunState, HandState, Slot, WeaponKind};
+        if self.mode() != Mode::Training {
+            return Err("commande réservée aux sessions d'entraînement".into());
+        }
+        if !(1..=100).contains(&l.health) || l.armor > 100 || l.weapons.len() > 8 {
+            return Err("équipement hors limites".into());
+        }
+        let data = self.data.clone();
+        let cat = &data.catalog;
+        let mut ids = Vec::new();
+        for name in &l.weapons {
+            let w = cat
+                .by_name(name)
+                .ok_or_else(|| format!("arme inconnue : {name}"))?;
+            ids.push(w);
+        }
+        let now = self.now();
+        let p = self.player_mut(id).ok_or("joueur inconnu")?;
+        if p.controller == Controller::Dummy || !p.alive {
+            return Err("joueur absent ou mort".into());
+        }
+        p.health = l.health;
+        p.armor = l.armor;
+        p.helmet = l.helmet && l.armor > 0;
+        p.inv.primary = None;
+        p.inv.secondary = None;
+        p.inv.grenades.clear();
+        let mut first = None;
+        for w in ids {
+            let def = cat.get(w);
+            match def.kind {
+                WeaponKind::Grenade => p.inv.grenades.push(w),
+                WeaponKind::Knife | WeaponKind::Bomb => {}
+                _ if def.slot == Slot::Primary => p.inv.primary = Some((w, GunState::full(def))),
+                _ => p.inv.secondary = Some((w, GunState::full(def))),
+            }
+            if first.is_none() && !matches!(def.kind, WeaponKind::Knife | WeaponKind::Bomb) {
+                first = Some(w);
+            }
+        }
+        if let Some(w) = first {
+            let def = cat.get(w);
+            p.last_slot = p.active;
+            p.active = if def.kind == WeaponKind::Grenade {
+                Slot::Grenade
+            } else {
+                def.slot
+            };
+            p.grenade_index = 0;
+            p.hand = HandState::deploy(def, now, None);
+        }
         Ok(())
     }
 }
