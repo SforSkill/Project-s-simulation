@@ -314,3 +314,20 @@ fn branch_replay_plays_back_to_the_branch_state() {
     assert_eq!(last, deep_state_hash(&b.end.sim));
     assert_eq!(s.origin.unwrap().parent_tick, m + 64);
 }
+
+#[test]
+fn playback_feed_reproduces_the_recording() {
+    use ps_sim_net::retry::Feed;
+    let d = data();
+    let (bytes, hashes, m) = record(&d, true);
+    let t = Timeline::load(d, &bytes, 512).unwrap();
+    let mut c = t.at(m).unwrap();
+    let mut feed = Feed::playback(&t, m);
+    while c.sim.tick < m + 500 {
+        feed.before_step(&mut c.sim, &mut c.cmds);
+        c.sim.step(&mut c.cmds);
+        c.sim.drain();
+        assert_eq!(deep_state_hash(&c.sim), hashes[c.sim.tick as usize - 1]);
+    }
+    assert!(!feed.finished());
+}

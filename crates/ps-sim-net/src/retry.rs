@@ -143,6 +143,28 @@ pub struct Feed {
 }
 
 impl Feed {
+    /// Playback from `tick`: every recorded input and command is played, no
+    /// player is retried (spectating a replay in the game).
+    pub fn playback(tl: &Timeline, tick: u32) -> Feed {
+        Feed {
+            frames: tl
+                .frames()
+                .iter()
+                .filter(|f| f.tick >= tick)
+                .cloned()
+                .collect(),
+            next: 0,
+            slot: u8::MAX,
+            bots: Vec::new(),
+            refused: 0,
+        }
+    }
+
+    /// The recording has no frame left (the replay is over).
+    pub fn finished(&self) -> bool {
+        self.next >= self.frames.len()
+    }
+
     /// Prepares the commands of the coming tick (`sim.tick`) and applies the
     /// recorded inputs that still apply; returns the inputs applied, for the
     /// recorder. The retried player's slot is left to the caller.
