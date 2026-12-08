@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use ps_lineup::export::{LineupRecord, revalidate};
-use ps_lineup::search::{SearchRequest, search};
+use ps_lineup::search::SearchRequest;
 use ps_lineup::throw::simulate;
 use ps_lineup::{LineupWorld, Solution, Target, ThrowSpec};
 use ps_sim::{DataSources, GameData, Level, SimConfig};
@@ -43,6 +43,19 @@ pub enum Op {
     /// [`FloorRequest`] → [`FloorAnswer`]: the floor under a point of the 2D
     /// plan, so that a page can turn a click into a 3D target or zone.
     Floor = 5,
+    /// [`SensitivityRequest`] → `Sensitivity` (tolerances of one lineup).
+    Sensitivity = 6,
+    /// [`AnchorsRequest`] → [`AnchorsAnswer`] (position and aim landmarks).
+    Anchors = 7,
+    /// [`ReportRequest`] → `RevalidationReport` (after a patch).
+    Report = 8,
+    /// [`SimilarityRequest`] → [`SimilarityAnswer`] (near-duplicates).
+    Similarity = 9,
+    /// [`ToleranceRequest`] → `ToleranceMap` (valid aims around a lineup).
+    Tolerance = 10,
+    /// [`CalloutsRequest`] → [`CalloutsAnswer`]: the map's callouts (map
+    /// labels) with their floor, for selection by callout.
+    Callouts = 11,
 }
 
 impl Op {
@@ -54,6 +67,12 @@ impl Op {
             3 => Op::Record,
             4 => Op::Revalidate,
             5 => Op::Floor,
+            6 => Op::Sensitivity,
+            7 => Op::Anchors,
+            8 => Op::Report,
+            9 => Op::Similarity,
+            10 => Op::Tolerance,
+            11 => Op::Callouts,
             _ => return None,
         })
     }
@@ -150,9 +169,89 @@ pub struct FloorAnswer {
     pub reachable: bool,
 }
 
-/// A loaded map, ready to simulate.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SensitivityRequest {
+    pub spec: ThrowSpec,
+    pub target: Target,
+    #[serde(default)]
+    pub model: Option<ps_lineup::ErrorModel>,
+    #[serde(default = "default_trials")]
+    pub trials: u32,
+    #[serde(default)]
+    pub seed: u64,
+}
+
+fn default_trials() -> u32 {
+    64
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AnchorsRequest {
+    pub min: glam::Vec3,
+    pub max: glam::Vec3,
+    pub stance: ps_lineup::Stance,
+    /// Aim landmarks seen from this eye, if given.
+    #[serde(default)]
+    pub eye: Option<glam::Vec3>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AnchorsAnswer {
+    pub map: String,
+    pub map_version: u32,
+    pub positions: Vec<ps_lineup::PositionAnchor>,
+    pub crosshair: Vec<ps_lineup::CrosshairAnchor>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReportRequest {
+    pub record: LineupRecord,
+    #[serde(default)]
+    pub trials: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SimilarityRequest {
+    pub a: LineupRecord,
+    pub b: LineupRecord,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SimilarityAnswer {
+    pub similarity: ps_lineup::export::Similarity,
+    pub verdict: ps_lineup::export::DupVerdict,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ToleranceRequest {
+    pub spec: ThrowSpec,
+    pub target: Target,
+    pub range_deg: f32,
+    pub step_deg: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CalloutsRequest {}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Callout {
+    pub name: String,
+    pub pos: glam::Vec3,
+    /// Feet height of a player standing at the callout, if there is a floor.
+    pub floor: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CalloutsAnswer {
+    pub callouts: Vec<Callout>,
+}
+
+/// A loaded map, ready to simulate. Keeps the simulations of past searches
+/// ([`ps_lineup::search::EvalCache`]): a search repeated with other weights or
+/// a larger budget reuses every throw already simulated.
 pub struct Engine {
     world: LineupWorld,
+    cache: ps_lineup::search::EvalCache,
 }
 
 fn json<T: Serialize>(v: &T) -> Result<String, String> {
@@ -192,7 +291,13 @@ impl Engine {
             data_fingerprint: format!("{:016x}", data.fingerprint()),
             deps: ps_lineup::LineupDeps::of(&world),
         };
-        Ok((Engine { world }, answer))
+        Ok((
+            Engine {
+                world,
+                cache: ps_lineup::search::EvalCache::new(),
+            },
+            answer,
+        ))
     }
 
     pub fn world(&self) -> &LineupWorld {
@@ -210,7 +315,13 @@ impl Engine {
                 // One thread in the browser; native callers get the same result
                 // (the search is deterministic for a given request).
                 req.threads = 1;
-                json(&search(&self.world, &req, &AtomicBool::new(false), &|_| {}))
+                json(&ps_lineup::search::search_with_cache(
+                    &self.world,
+                    &req,
+                    &self.cache,
+                    &AtomicBool::new(false),
+                    &|_| {},
+                ))
             }
             Op::Record => {
                 let r: RecordRequest = parse(input)?;
@@ -220,6 +331,112 @@ impl Engine {
             }
             Op::Revalidate => json(&revalidate(&self.world, &parse::<LineupRecord>(input)?)),
             Op::Floor => json(&self.floor(&parse::<FloorRequest>(input)?)?),
+            Op::Sensitivity => {
+                let r: SensitivityRequest = parse(input)?;
+                r.spec.motion.validate()?;
+                let model = r.model.unwrap_or_else(|| {
+                    ps_lineup::ErrorModel::for_motion(4.0, false, &r.spec.motion)
+                });
+                model.validate()?;
+                if r.trials > 2_000 {
+                    return Err("trials dépasse 2000".into());
+                }
+                json(&ps_lineup::robust::sensitivity(
+                    &self.world,
+                    &r.spec,
+                    &r.target,
+                    &model,
+                    r.trials,
+                    r.seed,
+                ))
+            }
+            Op::Anchors => {
+                let r: AnchorsRequest = parse(input)?;
+                if !(r.min.is_finite() && r.max.is_finite()) {
+                    return Err("zone invalide".into());
+                }
+                let positions = ps_lineup::anchors::position_anchors(
+                    &self.world,
+                    r.min,
+                    r.max,
+                    r.stance,
+                    16.0,
+                    2_000,
+                );
+                let crosshair = match r.eye {
+                    Some(e) if e.is_finite() => {
+                        ps_lineup::anchors::crosshair_anchors(&self.world, e, 2500.0)
+                    }
+                    _ => Vec::new(),
+                };
+                let def = &self.world.level.def;
+                json(&AnchorsAnswer {
+                    map: def.name.clone(),
+                    map_version: def.version,
+                    positions,
+                    crosshair,
+                })
+            }
+            Op::Report => {
+                let r: ReportRequest = parse(input)?;
+                if r.trials > 2_000 {
+                    return Err("trials dépasse 2000".into());
+                }
+                json(&ps_lineup::export::revalidate_report(
+                    &self.world,
+                    &r.record,
+                    r.trials,
+                ))
+            }
+            Op::Similarity => {
+                let r: SimilarityRequest = parse(input)?;
+                json(&SimilarityAnswer {
+                    similarity: ps_lineup::export::similarity(&r.a, &r.b),
+                    verdict: ps_lineup::export::classify(&r.a, &r.b),
+                })
+            }
+            Op::Tolerance => {
+                let r: ToleranceRequest = parse(input)?;
+                r.spec.motion.validate()?;
+                if !(r.step_deg.is_finite()
+                    && r.range_deg.is_finite()
+                    && r.step_deg >= 0.05
+                    && r.range_deg > 0.0
+                    && r.range_deg / r.step_deg <= 40.0)
+                {
+                    return Err("grille invalide (au plus 81 × 81 cases)".into());
+                }
+                json(&ps_lineup::robust::tolerance_map(
+                    &self.world,
+                    &r.spec,
+                    &r.target,
+                    r.range_deg,
+                    r.step_deg,
+                ))
+            }
+            Op::Callouts => {
+                let _: CalloutsRequest = parse(input)?;
+                let callouts = self
+                    .world
+                    .level
+                    .def
+                    .labels
+                    .iter()
+                    .map(|l| Callout {
+                        name: l.text.clone(),
+                        pos: l.pos,
+                        floor: self
+                            .world
+                            .snap_to_floor(
+                                l.pos + glam::Vec3::Y * 64.0,
+                                ps_lineup::Stance::Standing,
+                                512.0,
+                            )
+                            .map(|f| f.y),
+                    })
+                    .collect();
+                json(&CalloutsAnswer { callouts })
+            }
         }
     }
 

@@ -92,6 +92,7 @@ fn check(stance: Stance, mode: ThrowMode, attack: u32, view: ViewAngles) {
         view,
         stance,
         mode,
+        motion: Default::default(),
     };
     let (settled, release, end) = practise(&mut sim, id, &spec, attack);
     assert_eq!(

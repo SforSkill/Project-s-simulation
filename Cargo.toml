@@ -11,6 +11,7 @@ members = [
     "crates/ps-sim-net",
     "crates/ps-lineup",
     "crates/ps-lineup-wasm",
+    "crates/ps-lineup-cli",
     "crates/ps-sim-wasm",
 ]
 
@@ -45,6 +46,7 @@ ron = "0.12"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 thiserror = "2"
 criterion = { version = "0.8", default-features = false }
+png = "0.18"
 
 [profile.dev]
 opt-level = 1

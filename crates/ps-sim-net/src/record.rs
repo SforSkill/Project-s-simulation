@@ -58,6 +58,12 @@ pub enum SimInput {
         slot: u8,
         loadout: ps_sim::training::Loadout,
     },
+    /// Training operation (`setvelocity`, `give`, `reset_round`). Refused
+    /// outside the training mode. Added last: older variants keep their tag.
+    Training {
+        slot: u8,
+        op: ps_sim::training::TrainingOp,
+    },
 }
 
 /// Where a replay comes from when it is not a recorded match. Stored after the
@@ -157,6 +163,7 @@ pub fn apply(sim: &mut Sim, input: &SimInput) -> Result<Option<PlayerId>, String
         SimInput::Loadout { slot, loadout } => {
             sim.training_loadout(PlayerId(*slot), loadout).map(|_| None)
         }
+        SimInput::Training { slot, op } => sim.training_op(PlayerId(*slot), op).map(|_| None),
     }
 }
 

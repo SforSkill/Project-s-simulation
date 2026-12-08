@@ -35,6 +35,11 @@ internal = ["ps-sim", "ps-sim-core", "ps-physics", "ps-movement", "ps-weapons"]
 [rules."ps-lineup-wasm"]
 internal = ["ps-lineup", "ps-sim", "ps-sim-core", "ps-weapons"]
 
+# Command line of the lineup engine (search, revalidation, pre-generation,
+# replay import, video plans, image checks): no network, no rendering.
+[rules."ps-lineup-cli"]
+internal = ["ps-lineup", "ps-sim", "ps-sim-core", "ps-sim-net", "ps-weapons", "ps-movement"]
+
 # Browser build of the simulation: replays (reconstruction) and training scenarios, no transport.
 [rules."ps-sim-wasm"]
 internal = ["ps-sim", "ps-sim-core", "ps-sim-net", "ps-weapons", "ps-movement"]

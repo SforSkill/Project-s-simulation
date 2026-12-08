@@ -122,7 +122,8 @@ pub fn input_slot(i: &SimInput) -> Option<u8> {
         | SimInput::Buy { slot, .. }
         | SimInput::Teleport { slot, .. }
         | SimInput::Control { slot, .. }
-        | SimInput::Loadout { slot, .. } => Some(*slot),
+        | SimInput::Loadout { slot, .. }
+        | SimInput::Training { slot, .. } => Some(*slot),
         SimInput::ForceStart => None,
     }
 }

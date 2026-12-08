@@ -197,3 +197,185 @@ fn loadout_is_training_only_and_replayed() {
     let bad = Loadout { health: 0, ..l };
     assert!(s.training_loadout(PlayerId(0), &bad).is_err());
 }
+
+fn running(profile: &str) -> (Arc<GameData>, Sim, ReplayHeader, Vec<(u32, SimInput)>) {
+    let d = data();
+    let (mut s, h) = sim(&d, profile);
+    let j = join(&mut s);
+    let mut cmds: Vec<Option<UserCmd>> = (0..64).map(|_| None).collect();
+    for _ in 0..64 {
+        s.step(&mut cmds);
+    }
+    (d, s, h, vec![(0, j)])
+}
+
+#[test]
+fn training_ops_are_refused_outside_training() {
+    use ps_sim::training::TrainingOp;
+    let (_, mut s, _, _) = running("competitive");
+    for op in [
+        TrainingOp::SetVelocity(Vec3::new(0.0, 200.0, 0.0)),
+        TrainingOp::Give("smoke".into()),
+        TrainingOp::ResetRound,
+    ] {
+        let e = apply(&mut s, &SimInput::Training { slot: 0, op }).unwrap_err();
+        assert!(e.contains("entraînement"), "{e}");
+    }
+}
+
+#[test]
+fn training_ops_apply_and_replay_exactly() {
+    use ps_sim::training::{TrainingCmd, TrainingOp};
+    let (d, mut s, _, mut log) = running("training");
+    let id = PlayerId(0);
+    let here = spot(&s);
+    let inputs = [
+        SimInput::Teleport {
+            slot: 0,
+            to: Teleport {
+                feet: here,
+                view: ViewAngles::new(0.0, 0.0),
+                crouched: false,
+            },
+        },
+        SimInput::Training {
+            slot: 0,
+            op: TrainingOp::Give("smoke".into()),
+        },
+        SimInput::Training {
+            slot: 0,
+            op: TrainingOp::Give("flash".into()),
+        },
+        SimInput::Training {
+            slot: 0,
+            op: TrainingOp::SetVelocity(Vec3::new(120.0, 250.0, 0.0)),
+        },
+    ];
+    let mut cmds: Vec<Option<UserCmd>> = (0..64).map(|_| None).collect();
+    for i in inputs {
+        apply(&mut s, &i).unwrap();
+        log.push((s.tick, i));
+    }
+    let p = s.player(id).unwrap();
+    assert_eq!(p.mv.velocity, Vec3::new(120.0, 250.0, 0.0));
+    assert!(!p.mv.on_ground);
+    let cat = &s.data.catalog;
+    let ids: Vec<&str> = p
+        .inv
+        .grenades
+        .iter()
+        .map(|w| cat.get(*w).id.as_str())
+        .collect();
+    assert!(ids.contains(&"smoke") && ids.contains(&"flash"), "{ids:?}");
+    // Out of range and unknown items are refused.
+    assert!(
+        s.training_op(id, &TrainingOp::SetVelocity(Vec3::new(1.0e6, 0.0, 0.0)))
+            .is_err()
+    );
+    assert!(
+        s.training_op(id, &TrainingOp::Give("knife".into()))
+            .is_err()
+    );
+    assert!(s.training_op(id, &TrainingOp::Give("nope".into())).is_err());
+    // Reports read the state without changing it.
+    let state = s
+        .training_report(id, &TrainingCmd::GetState)
+        .expect("getstate");
+    assert!(state.contains("setvelocity 120 250 0"), "{state}");
+    assert!(state.contains("smoke") && state.contains("flash"));
+    let exact = s.training_report(id, &TrainingCmd::GetPosExact).unwrap();
+    assert!(exact.contains("0x") && exact.contains("caméra"), "{exact}");
+    assert!(s.training_report(id, &TrainingCmd::SetPos(here)).is_none());
+    for _ in 0..30 {
+        s.step(&mut cmds);
+    }
+    apply(
+        &mut s,
+        &SimInput::Training {
+            slot: 0,
+            op: TrainingOp::ResetRound,
+        },
+    )
+    .unwrap();
+    log.push((
+        s.tick,
+        SimInput::Training {
+            slot: 0,
+            op: TrainingOp::ResetRound,
+        },
+    ));
+    assert!(s.grenades.is_empty() && s.smokes.is_empty());
+    let end = state_hash(&s);
+    // Replaying the log on a fresh sim reaches the same state.
+    let (mut r, _) = sim(&d, "training");
+    let mut li = 0;
+    let target_tick = s.tick;
+    while r.tick < target_tick {
+        while li < log.len() && log[li].0 <= r.tick {
+            apply(&mut r, &log[li].1).unwrap();
+            li += 1;
+        }
+        if r.tick >= target_tick {
+            break;
+        }
+        r.step(&mut cmds);
+    }
+    while li < log.len() {
+        apply(&mut r, &log[li].1).unwrap();
+        li += 1;
+    }
+    assert_eq!(state_hash(&r), end);
+}
+
+#[test]
+fn lookat_and_getlookat_use_the_engine_eye() {
+    use ps_sim::training::TrainingCmd;
+    let (_, mut s, _, _) = running("training");
+    let id = PlayerId(0);
+    let here = spot(&s);
+    apply(
+        &mut s,
+        &SimInput::Teleport {
+            slot: 0,
+            to: Teleport {
+                feet: here,
+                view: ViewAngles::new(0.0, 0.0),
+                crouched: true,
+            },
+        },
+    )
+    .unwrap();
+    let mv = s.data.movement.clone();
+    let cur = s.training_placement(id).unwrap();
+    // A point straight ahead along +X at eye height: yaw −90 (yaw 0 = −Z,
+    // positive yaw turns left), pitch 0, from the crouched eye.
+    let eye = here + Vec3::Y * mv.duck_eye_height;
+    assert_eq!(cur.eye(&mv), eye);
+    let t = cur.look_at(eye + Vec3::new(100.0, 0.0, 0.0), &mv).unwrap();
+    assert!(
+        (t.view.yaw + 90.0).abs() < 1e-3 && t.view.pitch.abs() < 1e-4,
+        "{t:?}"
+    );
+    // 45° up.
+    let t = cur
+        .look_at(eye + Vec3::new(0.0, 100.0, -100.0), &mv)
+        .unwrap();
+    assert!(
+        (t.view.pitch - 45.0).abs() < 1e-3 && t.view.yaw.abs() < 1e-3,
+        "{t:?}"
+    );
+    assert!(cur.look_at(eye, &mv).is_err());
+    // getlookat answers a lookat that points the same way.
+    apply(&mut s, &SimInput::Teleport { slot: 0, to: t }).unwrap();
+    let ans = s.training_report(id, &TrainingCmd::GetLookAt).unwrap();
+    if let Ok(TrainingCmd::LookAt(p)) = TrainingCmd::parse(ans.trim()) {
+        let back = s.training_placement(id).unwrap().look_at(p, &mv).unwrap();
+        assert!((back.view.pitch - t.view.pitch).abs() < 0.01, "{ans}");
+        assert!(
+            ps_sim_core::math::wrap_degrees(back.view.yaw - t.view.yaw).abs() < 0.01,
+            "{ans}"
+        );
+    } else {
+        assert!(ans.contains("ciel"), "{ans}");
+    }
+}

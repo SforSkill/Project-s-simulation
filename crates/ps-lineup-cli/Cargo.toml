@@ -1,0 +1,28 @@
+[package]
+name = "ps-lineup-cli"
+description = "Project S: lineup engine command line (search, revalidation after a patch, pre-generation for new maps, replay import, video plans, render checks)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ps-lineup"
+path = "src/main.rs"
+
+[dependencies]
+glam.workspace = true
+png.workspace = true
+ps-lineup = { path = "../ps-lineup" }
+ps-movement.workspace = true
+ps-sim.workspace = true
+ps-sim-core.workspace = true
+ps-sim-net = { path = "../ps-sim-net", default-features = false }
+ps-weapons.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

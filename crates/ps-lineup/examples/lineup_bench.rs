@@ -60,6 +60,7 @@ fn main() {
             view: ViewAngles::new(-30.0 + (i % 100) as f32, (i / 100) as f32 * 1.8),
             stance: Stance::Standing,
             mode: ThrowMode::Full,
+            motion: Default::default(),
         };
         ticks += (simulate_end(&world, &spec).flight_time / world.dt as f32) as usize;
     }

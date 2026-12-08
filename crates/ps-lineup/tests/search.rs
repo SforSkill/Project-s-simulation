@@ -294,6 +294,10 @@ fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
     let model = ErrorModel {
         pos_sigma: 40.0,
         angle_sigma_deg: 0.0,
+        pitch_sigma_deg: None,
+        timing_sigma_ms: 0.0,
+        stance_slip: 0.0,
+        mode_slip: 0.0,
     };
     let spec = |feet: Vec3| ThrowSpec {
         kind: GrenadeKind::Smoke,
@@ -301,6 +305,7 @@ fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
         view: ViewAngles::new(-30.0, 0.0),
         stance: Stance::Standing,
         mode: ThrowMode::Full,
+        motion: Default::default(),
     };
     // Lands anywhere: only the placement can fail.
     let anywhere = Target::Point {
@@ -327,4 +332,99 @@ fn robustness_counts_ledge_falls_as_failures_and_walls_as_invalid() {
     let r = robustness(&w, &spec(side), &anywhere, model, 400, 0.0, 7);
     assert!(r.invalid > 0, "spots inside the platform are reported");
     assert_eq!(r.trials, 400);
+}
+
+/// Records: similarity, the patch report, and the video plan, from one search.
+#[test]
+fn records_dedup_report_and_video_plan() {
+    use ps_lineup::export::{
+        DupVerdict, classify, pregeneration_targets, replacement_request, revalidate_report,
+        similarity,
+    };
+    use ps_lineup::video::{Cut, Segment, plan};
+    let w = world();
+    let target = Target::Point {
+        pos: Vec3::new(100.0, 0.0, -600.0),
+        radius: 48.0,
+    };
+    let r = search(
+        &w,
+        &quick(target, SearchMode::FixedPosition { feet: Vec3::ZERO }),
+        &AtomicBool::new(false),
+        &no_progress,
+    );
+    assert!(r.solutions.len() >= 2);
+    let a = LineupRecord::from_solution(&w, &target, &r.solutions[0]);
+    let s = similarity(&a, &a);
+    assert!(s.position < 1e-3 && s.aim_deg < 1e-3 && s.trajectory < 1e-3);
+    assert_eq!(classify(&a, &a), DupVerdict::Duplicate);
+    // Another solution of the same search: never a duplicate (the search
+    // already removed those), a variant when it lands nearby.
+    let b = LineupRecord::from_solution(&w, &target, &r.solutions[1]);
+    assert_ne!(classify(&a, &b), DupVerdict::Duplicate);
+    // Patch report on unchanged content: valid, same landing.
+    let rep = revalidate_report(&w, &a, 32);
+    assert_eq!(rep.status, ValidationStatus::Valid);
+    // Nothing changed: nothing recomputed, video still current.
+    assert!(rep.changed.is_empty() && rep.new_end.is_none() && !rep.video_stale);
+    // Replacement searches stay at the old position first.
+    let reqs = replacement_request(&a, 10_000);
+    assert!(!reqs.is_empty());
+    assert!(
+        reqs.iter()
+            .all(|q| q.validate().is_ok() && q.budget <= 10_000)
+    );
+    let _ = pregeneration_targets(&w);
+    // Video plan: the grenade drawn in the outside shots is the simulated one.
+    let full = plan(&a, 64.0, 30, Cut::Full);
+    let short = plan(&a, 64.0, 30, Cut::Short);
+    assert!(short.frames.len() < full.frames.len());
+    assert!(full.frames.windows(2).all(|f| f[1].t > f[0].t));
+    let traj: Vec<_> = full
+        .frames
+        .iter()
+        .filter(|f| f.segment == Segment::Trajectory)
+        .collect();
+    assert!(!traj.is_empty() && traj.iter().all(|f| !f.first_person));
+    let last = traj.last().unwrap().grenade.unwrap();
+    assert!(last.distance(a.end) < 1.0, "{last} vs {}", a.end);
+    for f in &traj {
+        let g = f.grenade.unwrap();
+        let d = a
+            .path
+            .windows(2)
+            .map(|w| {
+                let (p, q) = (w[0], w[1]);
+                let t = ((g - p).dot(q - p) / (q - p).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                g.distance(p + (q - p) * t)
+            })
+            .fold(f32::MAX, f32::min);
+        assert!(d < 0.5, "grenade off its path by {d}");
+    }
+    assert!(full.overlay[0].starts_with("setpos "));
+    assert_eq!(full.chapters.first().unwrap().0, Segment::Placement);
+    assert_eq!(short.chapters.first().unwrap().0, Segment::Landmark);
+}
+
+/// The outside camera of a video sees the landing point through the map's
+/// collision (a wall between the default camera and the target is avoided).
+#[test]
+fn video_cameras_see_the_throw() {
+    use ps_lineup::video::{Cut, Segment, Sight, plan_in};
+    let w = world();
+    let target = Target::Point {
+        pos: Vec3::new(100.0, 0.0, -600.0),
+        radius: 48.0,
+    };
+    let r = search(
+        &w,
+        &quick(target, SearchMode::FixedPosition { feet: Vec3::ZERO }),
+        &AtomicBool::new(false),
+        &no_progress,
+    );
+    let a = LineupRecord::from_solution(&w, &target, &r.solutions[0]);
+    let p = plan_in(&w, &a, 64.0, 24, Cut::Short);
+    for f in p.frames.iter().filter(|f| f.segment == Segment::Result) {
+        assert!(w.clear(f.eye, a.end + Vec3::Y * 8.0), "{:?}", f.eye);
+    }
 }

@@ -20,18 +20,21 @@
 
 pub mod anchors;
 pub mod export;
+pub mod instructions;
 pub mod robust;
 pub mod score;
 pub mod search;
 pub mod target;
 pub mod throw;
+pub mod video;
+pub mod vision;
 pub mod world;
 
 pub use anchors::{CrosshairAnchor, PositionAnchor, PositionAnchorKind};
 pub use export::{LineupDeps, LineupRecord, ValidationStatus};
-pub use robust::{ErrorModel, Robustness};
+pub use robust::{ErrorModel, Robustness, Sensitivity};
 pub use score::{QualityWeights, Scores};
 pub use search::{SearchMode, SearchProgress, SearchRequest, SearchResult, Solution};
 pub use target::Target;
-pub use throw::{Outcome, Stance, ThrowMode, ThrowSpec, Trajectory};
+pub use throw::{Motion, MoveKeys, Outcome, Stance, ThrowMode, ThrowSpec, Trajectory};
 pub use world::LineupWorld;
