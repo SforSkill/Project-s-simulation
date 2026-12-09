@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "ps-hitreg"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "glam",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "ps-lineup"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "ps-movement",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "ps-lineup-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "png",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "ps-lineup-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "ps-lineup",
@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "ps-movement"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "glam",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "ps-physics"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "glam",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "ps-rules"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ps-sim-core",
  "serde",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "ps-sim"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "glam",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "ps-sim-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "ps-types",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "ps-sim-net"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "postcard",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "ps-sim-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "ps-movement",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "ps-weapons"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "ps-sim-core",

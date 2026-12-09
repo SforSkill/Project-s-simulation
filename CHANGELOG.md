@@ -2,6 +2,18 @@
 
 Toutes les versions de `Project-s-simulation`. Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [0.6.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.5.0...v0.6.0) (2026-12-09)
+
+
+### Features
+
+* **lineups:** phase 4 smart lineup engine, video plan and CLI ([#19](https://github.com/SforSkill/Project-s-simulation/issues/19)) ([6f672f1](https://github.com/SforSkill/Project-s-simulation/commit/6f672f143035015dd42489478da99fe86a49de2e))
+* **proto:** ClientMsg::Authenticate (ticket signé du Core) ([#16](https://github.com/SforSkill/Project-s-simulation/issues/16)) ([5327d81](https://github.com/SforSkill/Project-s-simulation/commit/5327d811eba28b583bd51721af7cf1f622f6b369))
+* **replay:** Feed::playback (relecture d'un replay dans le jeu) ([56d68c9](https://github.com/SforSkill/Project-s-simulation/commit/56d68c908a8c222cf2af455b8b2f64436819a1cd))
+* **replay:** Replay & Retry, checkpoints jouables, branches enregistrées, scénarios, moteur web ([1c4c8af](https://github.com/SforSkill/Project-s-simulation/commit/1c4c8afc11887a06cd82cddb523aab12d960d001))
+* **replay:** Replay & Retry, checkpoints, branches enregistrées, scénarios, moteur web (wasm) ([e3814fa](https://github.com/SforSkill/Project-s-simulation/commit/e3814fa4de6e8c0c09b2a7a890e420391fce8f7c))
+* **wasm:** Damage op, the server's damage rules for the website (X-P1-04) ([#20](https://github.com/SforSkill/Project-s-simulation/issues/20)) ([1a499a3](https://github.com/SforSkill/Project-s-simulation/commit/1a499a347eea62bee448157631b986ebb136df00))
+
 ## [0.5.0](https://github.com/SforSkill/Project-s-simulation/compare/v0.4.0...v0.5.0) (2026-12-04)
 
 
