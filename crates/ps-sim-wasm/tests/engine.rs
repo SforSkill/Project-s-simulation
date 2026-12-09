@@ -220,3 +220,82 @@ fn bench_reconstruction() {
         a.to_string().len()
     );
 }
+
+#[test]
+fn damage_uses_the_server_rules_in_the_server_order() {
+    use ps_weapons::damage::{
+        HitGroup, PenetrationInput, apply_armor, distance_falloff, penetrate,
+    };
+    let (mut e, d) = init();
+    let rifle = d.catalog.get(d.catalog.by_name("rifle").unwrap()).clone();
+    // No wall, point blank, chest, no armor: weapon damage × chest multiplier.
+    let a = call(
+        &mut e,
+        Op::Damage,
+        br#"{"weapon":"rifle","distance":0,"group":"chest"}"#,
+    );
+    assert_eq!(a["health"], (rifle.damage * rifle.chest_mult) as u32);
+    assert_eq!(a["passed"], true);
+    // Through wood at range into a helmeted head: the wall comes first (as in
+    // Sim::fire), then the hit group and the falloff, then the armor split.
+    let wood = d.materials.get(d.materials.id_of("wood").unwrap()).clone();
+    let (mut dmg, mut pow) = (rifle.damage, rifle.penetration);
+    let ok = penetrate(
+        &mut dmg,
+        &mut pow,
+        PenetrationInput {
+            thickness: 6.0,
+            modifier: wood.penetration_modifier,
+            retention_per_unit: wood.damage_retention_per_unit,
+            entry_loss: wood.entry_loss,
+        },
+    );
+    assert!(ok);
+    let raw = dmg * HitGroup::Head.multiplier(&rifle) * distance_falloff(&rifle, 900.0);
+    let (h, ar) = apply_armor(raw, HitGroup::Head, 100, true, rifle.armor_ratio);
+    let a = call(
+        &mut e,
+        Op::Damage,
+        br#"{"weapon":"rifle","material":"wood","thickness":6,"distance":900,"group":"head","armor":100,"helmet":true}"#,
+    );
+    assert_eq!(a["health"], h);
+    assert_eq!(a["armor"], ar);
+    assert!((a["raw"].as_f64().unwrap() - raw as f64).abs() < 1e-4);
+    // Arms have their own multiplier (the old TypeScript copy had none).
+    let a = call(
+        &mut e,
+        Op::Damage,
+        br#"{"weapon":"rifle","distance":0,"group":"arms"}"#,
+    );
+    assert!((a["multiplier"].as_f64().unwrap() - rifle.arms_mult as f64).abs() < 1e-6);
+    // An impenetrable material stops the bullet.
+    let a = call(
+        &mut e,
+        Op::Damage,
+        br#"{"weapon":"rifle","material":"clip","thickness":1,"distance":0,"group":"chest"}"#,
+    );
+    assert_eq!(a["passed"], false);
+    assert_eq!(a["health"], 0);
+    // Unknown names and negative values are refused.
+    assert!(
+        e.call(
+            Op::Damage,
+            br#"{"weapon":"nope","distance":0,"group":"chest"}"#
+        )
+        .is_err()
+    );
+    assert!(
+        e.call(
+            Op::Damage,
+            br#"{"weapon":"rifle","distance":-1,"group":"chest"}"#
+        )
+        .is_err()
+    );
+    assert!(
+        e.call(
+            Op::Damage,
+            br#"{"weapon":"rifle","distance":0,"group":"toe"}"#
+        )
+        .is_err()
+    );
+}
