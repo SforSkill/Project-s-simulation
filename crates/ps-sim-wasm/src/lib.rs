@@ -62,6 +62,9 @@ pub enum Op {
     Sensitivity = 6,
     /// Nothing → the attempt replay of the finished scenario, base64.
     ScenarioReplay = 7,
+    /// [`DamageRequest`] → [`DamageAnswer`]: one bullet through one wall into
+    /// one body part, with the server's own damage rules (`ps-weapons::damage`).
+    Damage = 8,
 }
 
 impl Op {
@@ -75,6 +78,7 @@ impl Op {
             5 => Op::Recoil,
             6 => Op::Sensitivity,
             7 => Op::ScenarioReplay,
+            8 => Op::Damage,
             _ => return None,
         })
     }
@@ -324,6 +328,116 @@ pub struct RecoilAnswer {
     pub spread_still: f32,
     pub spread_running: f32,
     pub recovery_delay: f32,
+}
+
+/// A bullet of `weapon`, through `thickness` units of `material` (none when
+/// `thickness` is 0), hitting `group` at `distance` units.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DamageRequest {
+    pub weapon: String,
+    #[serde(default)]
+    pub material: Option<String>,
+    #[serde(default)]
+    pub thickness: f32,
+    pub distance: f32,
+    /// head, chest, stomach, arms or legs.
+    pub group: String,
+    #[serde(default)]
+    pub armor: u8,
+    #[serde(default)]
+    pub helmet: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DamageAnswer {
+    /// Damage and penetration power after the wall (`ps_weapons::damage::penetrate`).
+    pub damage_after_wall: f32,
+    pub power_after_wall: f32,
+    /// False when the bullet stops in the wall.
+    pub passed: bool,
+    /// Thickness of this material the weapon's full power goes through.
+    pub max_thickness: f32,
+    pub multiplier: f32,
+    pub falloff: f32,
+    /// `damage_after_wall × multiplier × falloff`, as the server computes it.
+    pub raw: f32,
+    pub health: u32,
+    pub armor: u32,
+}
+
+/// Same order as `Sim::fire` (ps-sim): walls first, then hit group and range.
+pub fn damage(data: &GameData, r: &DamageRequest) -> Result<DamageAnswer, String> {
+    use ps_weapons::damage::{
+        HitGroup, PENETRATION_UNIT, PenetrationInput, apply_armor, distance_falloff, penetrate,
+    };
+    let wid = data
+        .catalog
+        .by_name(&r.weapon)
+        .ok_or_else(|| format!("arme inconnue : {}", r.weapon))?;
+    let w = data.catalog.get(wid);
+    let group = match r.group.as_str() {
+        "head" => HitGroup::Head,
+        "chest" => HitGroup::Chest,
+        "stomach" => HitGroup::Stomach,
+        "arms" => HitGroup::Arms,
+        "legs" => HitGroup::Legs,
+        g => return Err(format!("zone inconnue : {g}")),
+    };
+    if !(r.distance.is_finite()
+        && r.thickness.is_finite()
+        && r.distance >= 0.0
+        && r.thickness >= 0.0)
+    {
+        return Err("distance et épaisseur doivent être positives".into());
+    }
+    let mut damage = w.damage;
+    let mut power = w.penetration;
+    let mut passed = true;
+    let mut max_thickness = 0.0;
+    if let Some(name) = &r.material {
+        let id = data
+            .materials
+            .id_of(name)
+            .ok_or_else(|| format!("matériau inconnu : {name}"))?;
+        let m = data.materials.get(id);
+        if m.penetration_modifier > 0.0 {
+            max_thickness = w.penetration * PENETRATION_UNIT / m.penetration_modifier;
+        }
+        if r.thickness > 0.0 {
+            passed = penetrate(
+                &mut damage,
+                &mut power,
+                PenetrationInput {
+                    thickness: r.thickness,
+                    modifier: m.penetration_modifier,
+                    retention_per_unit: m.damage_retention_per_unit,
+                    entry_loss: m.entry_loss,
+                },
+            );
+        }
+    }
+    if !passed {
+        damage = 0.0;
+    }
+    let multiplier = group.multiplier(w);
+    let falloff = distance_falloff(w, r.distance);
+    let raw = damage * multiplier * falloff;
+    let (health, armor) = if passed {
+        apply_armor(raw, group, r.armor, r.helmet, w.armor_ratio)
+    } else {
+        (0, 0)
+    };
+    Ok(DamageAnswer {
+        damage_after_wall: damage,
+        power_after_wall: power,
+        passed,
+        max_thickness,
+        multiplier,
+        falloff,
+        raw,
+        health,
+        armor,
+    })
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -840,6 +954,10 @@ impl Engine {
                     spread_running: ps_weapons::movement_spread_deg(def, def.max_speed, true, 0),
                     recovery_delay: def.recoil_recovery_delay,
                 })
+            }
+            Op::Damage => {
+                let r: DamageRequest = parse(input)?;
+                json(&damage(&self.data, &r)?)
             }
             Op::Sensitivity => {
                 let r: SensRequest = parse(input)?;
