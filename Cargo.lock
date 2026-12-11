@@ -735,8 +735,8 @@ dependencies = [
 
 [[package]]
 name = "ps-transport"
-version = "0.1.0"
-source = "git+https://github.com/SforSkill/Project-s-netcode?tag=v0.1.0#c6d71015e0a5187bf4cd4d702d0aad5ffab2ba29"
+version = "0.1.1"
+source = "git+https://github.com/SforSkill/Project-s-netcode?tag=v0.1.1#b0f2d909a28abe558520e7091c3479de64a0f57f"
 dependencies = [
  "chacha20poly1305",
  "getrandom",
